@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SubtextBriefing",
+  "description": "講人話（talk-human）統一結構化情報輸出規範",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "detected_mode",
+    "truth",
+    "core_intent",
+    "action_items",
+    "radar",
+    "suggested_replies"
+  ],
+  "properties": {
+    "detected_mode": {
+      "type": "string",
+      "enum": ["workplace", "dating"],
+      "description": "本次分析採用的情境模式：workplace（職場去噪）或 dating（曖昧潛台詞解碼）"
+    },
+    "truth": {
+      "type": "string",
+      "description": "一句話真相：剝除情緒、修飾、反話或攻擊性後的客觀真實含義（簡潔有力，建議 15~45 字）"
+    },
+    "core_intent": {
+      "type": "string",
+      "description": "核心任務／真實意圖：對方真正希望你做的事，或這段訊息背後的核心潛台詞"
+    },
+    "action_items": {
+      "type": "array",
+      "description": "具體可執行的下一步行動清單（1~3 項，若無須行動可給出觀察建議）",
+      "minItems": 1,
+      "maxItems": 3,
+      "items": {
+        "type": "string"
+      }
+    },
+    "radar": {
+      "type": "array",
+      "description": "情緒／訊號雷達指標（固定 3 項，每項 0~100 分）",
+      "minItems": 2,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "score", "level"],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "指標名稱，例如：職場憤怒值、甩鍋指數、真實急迫度、曖昧丟球率、反話指數"
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "0 到 100 的百分比強度"
+          },
+          "level": {
+            "type": "string",
+            "enum": ["low", "medium", "high"],
+            "description": "風險或訊號強度分級：low (0-35)、medium (36-70)、high (71-100)"
+          },
+          "note": {
+            "type": "string",
+            "description": "極簡一句話補充判讀依據（可選，15 字內）"
+          }
+        }
+      }
+    },
+    "suggested_replies": {
+      "type": "array",
+      "description": "高情商推薦回覆（2~3 種不同風格，可直接複製傳送）",
+      "minItems": 2,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["style", "text"],
+        "properties": {
+          "style": {
+            "type": "string",
+            "description": "回覆風格標籤，例如：佛系保命版、專業對齊版、溫和設界線版、幽默接球版、直球升溫版"
+          },
+          "text": {
+            "type": "string",
+            "description": "可直接複製發送給對方的自然口語回覆內容"
+          }
+        }
+      }
+    }
+  }
+}

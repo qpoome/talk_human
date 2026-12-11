@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    """Unified cross-platform user account shared across LINE, Slack, etc."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(256), nullable=False)
+    active_group_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("groups.id", ondelete="SET NULL", use_alter=True, name="fk_users_active_group"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    identities: Mapped[list[PlatformIdentity]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    memberships: Mapped[list[GroupMember]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+
+
+class PlatformIdentity(Base):
+    """Links a platform-specific identity (LINE userId, Slack user_id, etc.) to a unified User."""
+
+    __tablename__ = "platform_identities"
+    __table_args__ = (
+        UniqueConstraint("platform", "platform_user_id", name="uq_platform_user"),
+        Index("ix_platform_lookup", "platform", "platform_user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    platform: Mapped[str] = mapped_column(String(32), nullable=False)  # line | slack | telegram
+    platform_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    platform_display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user: Mapped[User] = relationship(back_populates="identities")
+
+
+class LoginToken(Base):
+    """
+    One-time short-lived binding/login token supporting both flows:
+    - bot_to_web: Bot generates token for (platform, platform_user_id); user opens link & logs in.
+    - web_to_bot: Logged-in web user generates token for user_id; user sends /bind <code> in LINE/Slack.
+    """
+
+    __tablename__ = "login_tokens"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    flow: Mapped[str] = mapped_column(String(16), nullable=False)  # bot_to_web | web_to_bot
+    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    platform_user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    user_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=True
+    )
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class Group(Base):
+    """
+    A logical group/organization (團體), e.g., 公司群 / 專案A群 / 曖昧清單.
+    Identified by a shareable group_id (e.g. grp_ab12cd34) so users can create or join groups.
+    """
+
+    __tablename__ = "groups"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    default_mode: Mapped[str] = mapped_column(String(16), default="auto", nullable=False)  # auto | workplace | dating
+    owner_user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    members: Mapped[list[GroupMember]] = relationship(
+        back_populates="group", cascade="all, delete-orphan"
+    )
+    messages: Mapped[list[MessageTurn]] = relationship(
+        back_populates="group", cascade="all, delete-orphan"
+    )
+
+
+class GroupMember(Base):
+    """Many-to-many membership between unified Users and Groups."""
+
+    __tablename__ = "group_members"
+    __table_args__ = (
+        UniqueConstraint("group_id", "user_id", name="uq_group_member"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[str] = mapped_column(String(16), default="member", nullable=False)  # owner | member
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    group: Mapped[Group] = relationship(back_populates="members")
+    user: Mapped[User] = relationship(back_populates="memberships")
+
+
+class MessageTurn(Base):
+    """
+    Per-(group_id, target_name) sliding-window conversation record.
+    Stores both incoming messages (/message {姓名} ...) and user replies (/me {姓名} ...).
+    """
+
+    __tablename__ = "message_turns"
+    __table_args__ = (
+        Index("ix_turns_group_target_time", "group_id", "target_name", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    group_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("groups.id", ondelete="CASCADE"), nullable=False
+    )
+    target_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    speaker: Mapped[str] = mapped_column(String(16), nullable=False)  # other | me
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    detected_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    briefing_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    group: Mapped[Group] = relationship(back_populates="messages")
+
+
+class SystemSetting(Base):
+    """Runtime-editable settings persisted in MariaDB (LINE, Slack, AI model, memory window, admin auth)."""
+
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    is_secret: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

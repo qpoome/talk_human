@@ -1,0 +1,20 @@
+{
+  "name": "talk-human-web-local",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "講人話 (talk-human) — 純前端雙引擎版 (Gemini / Groq / WebLLM)",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mlc-ai/web-llm": "^0.2.79"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
