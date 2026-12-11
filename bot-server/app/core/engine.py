@@ -1,9 +1,72 @@
 from __future__ import annotations
 
+import asyncio
+import logging
 import re
 import time
 
 import httpx
+
+logger = logging.getLogger(__name__)
+
+GEMINI_FALLBACK_MODELS: tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-4-hydrogen",
+)
+TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
+
+GEMINI_ROUTER_SCHEMA: dict[str, object] = {
+    "type": "OBJECT",
+    "properties": {
+        "mode": {"type": "STRING", "enum": ["workplace", "dating"]},
+        "confidence": {"type": "INTEGER"},
+        "reason": {"type": "STRING"},
+    },
+    "required": ["mode", "confidence", "reason"],
+}
+
+GEMINI_BRIEFING_SCHEMA: dict[str, object] = {
+    "type": "OBJECT",
+    "properties": {
+        "detected_mode": {"type": "STRING", "enum": ["workplace", "dating"]},
+        "truth": {"type": "STRING"},
+        "core_intent": {"type": "STRING"},
+        "action_items": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "radar": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "label": {"type": "STRING"},
+                    "score": {"type": "INTEGER"},
+                    "level": {"type": "STRING", "enum": ["low", "medium", "high"]},
+                    "note": {"type": "STRING"},
+                },
+                "required": ["label", "score", "level"],
+            },
+        },
+        "suggested_replies": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "style": {"type": "STRING"},
+                    "text": {"type": "STRING"},
+                },
+                "required": ["style", "text"],
+            },
+        },
+    },
+    "required": [
+        "detected_mode",
+        "truth",
+        "core_intent",
+        "action_items",
+        "radar",
+        "suggested_replies",
+    ],
+}
 
 from ..config import Settings
 from ..schemas import (
@@ -61,28 +124,30 @@ class HybridEngine:
 
         router_result: RouterResult | None = None
         if requested_mode == "auto":
-            raw_router = await self._call_provider(
+            raw_router, _ = await self._call_provider(
                 provider,
                 self.skills.build_router_system_prompt(),
                 context_prompt,
+                schema_kind="router",
             )
             router_result = parse_router_result(raw_router)
             resolved_mode = router_result.mode
         else:
             resolved_mode = requested_mode
 
-        raw_briefing = await self._call_provider(
+        raw_briefing, used_model = await self._call_provider(
             provider,
             self.skills.build_analysis_system_prompt(resolved_mode),
             context_prompt,
+            schema_kind="briefing",
         )
         briefing = parse_briefing_result(raw_briefing, resolved_mode)
         elapsed_ms = int((time.perf_counter() - start) * 1000)
-        model_label = (
-            f"Gemini · {self.settings.gemini_model}"
-            if provider == "gemini"
-            else f"Groq · {self.settings.groq_model}"
-        )
+        if provider == "gemini":
+            suffix = " (自動備援)" if used_model != self.settings.gemini_model else ""
+            model_label = f"Gemini · {used_model}{suffix}"
+        else:
+            model_label = f"Groq · {used_model}"
 
         return AnalysisOutput(
             briefing=briefing,
@@ -93,46 +158,115 @@ class HybridEngine:
             window_turns_used=window_turns_used,
         )
 
-    async def _call_provider(self, provider: str, system_prompt: str, user_prompt: str) -> str:
+    async def _call_provider(
+        self,
+        provider: str,
+        system_prompt: str,
+        user_prompt: str,
+        schema_kind: str = "briefing",
+    ) -> tuple[str, str]:
         if provider == "gemini":
-            return await self._call_gemini(system_prompt, user_prompt)
+            return await self._call_gemini(system_prompt, user_prompt, schema_kind=schema_kind)
         if provider == "groq":
-            return await self._call_groq(system_prompt, user_prompt)
+            return await self._call_groq(system_prompt, user_prompt), self.settings.groq_model
         raise ValueError(f"不支援的 AI_PROVIDER: {provider}")
 
-    async def _call_gemini(self, system_prompt: str, user_prompt: str) -> str:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.settings.gemini_model}:generateContent"
-        )
+    async def _call_gemini(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+        schema_kind: str = "briefing",
+    ) -> tuple[str, str]:
+        primary = self.settings.gemini_model.strip() or GEMINI_FALLBACK_MODELS[0]
+        candidates = [primary, *(m for m in GEMINI_FALLBACK_MODELS if m != primary)]
+
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.4,
+                "maxOutputTokens": 8192,
                 "responseMimeType": "application/json",
+                "responseSchema": (
+                    GEMINI_ROUTER_SCHEMA if schema_kind == "router" else GEMINI_BRIEFING_SCHEMA
+                ),
             },
         }
+        headers = {
+            "Content-Type": "application/json",
+            "x-goog-api-key": self.settings.gemini_api_key.strip(),
+        }
+
+        last_status = 0
+        last_err = ""
+
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                url,
-                headers={
-                    "Content-Type": "application/json",
-                    "x-goog-api-key": self.settings.gemini_api_key.strip(),
-                },
-                json=payload,
+            for idx, model_id in enumerate(candidates):
+                max_attempts = 2 if idx == 0 else 1
+                url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+
+                for attempt in range(1, max_attempts + 1):
+                    try:
+                        resp = await client.post(url, headers=headers, json=payload)
+                    except httpx.HTTPError as exc:
+                        last_err = str(exc)
+                        logger.warning("Gemini %s network error (attempt %s): %s", model_id, attempt, exc)
+                        if attempt < max_attempts:
+                            await asyncio.sleep(1.2)
+                            continue
+                        break
+
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        parts = (
+                            data.get("candidates", [{}])[0]
+                            .get("content", {})
+                            .get("parts", [])
+                        )
+                        non_thought = "".join(
+                            str(p.get("text", ""))
+                            for p in parts
+                            if isinstance(p, dict) and not p.get("thought") and p.get("text")
+                        ).strip()
+                        fallback = "".join(
+                            str(p.get("text", ""))
+                            for p in parts
+                            if isinstance(p, dict) and p.get("text")
+                        ).strip()
+                        text = non_thought or fallback
+                        if not text:
+                            raise ValueError("Gemini API 未回傳內容。")
+                        return text, model_id
+
+                    last_status = resp.status_code
+                    last_err = resp.text[:220]
+                    is_transient = resp.status_code in TRANSIENT_HTTP_STATUSES
+                    is_unavailable_model = resp.status_code == 404
+
+                    if is_transient and attempt < max_attempts:
+                        logger.warning(
+                            "Gemini %s returned HTTP %s; retrying after 1.2s",
+                            model_id,
+                            resp.status_code,
+                        )
+                        await asyncio.sleep(1.2)
+                        continue
+
+                    if is_transient or is_unavailable_model:
+                        logger.warning(
+                            "Gemini %s returned HTTP %s; falling back to next Gemini model",
+                            model_id,
+                            resp.status_code,
+                        )
+                        break
+
+                    resp.raise_for_status()
+
+        if last_status in (429, 503):
+            raise RuntimeError(
+                f"Gemini 服務目前尖峰高負載（HTTP {last_status}），已自動重試與切換備援模型仍暫時忙碌，請稍候再試。"
             )
-            resp.raise_for_status()
-            data = resp.json()
-        text = (
-            data.get("candidates", [{}])[0]
-            .get("content", {})
-            .get("parts", [{}])[0]
-            .get("text", "")
-        )
-        if not text:
-            raise ValueError("Gemini API 未回傳內容。")
-        return str(text)
+        raise RuntimeError(f"Gemini API 呼叫失敗 ({last_status})：{last_err}")
 
     async def _call_groq(self, system_prompt: str, user_prompt: str) -> str:
         payload = {

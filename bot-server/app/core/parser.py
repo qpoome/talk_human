@@ -7,42 +7,115 @@ from typing import Any
 from ..schemas import RadarItem, RadarLevel, ResolvedMode, RouterResult, SubtextBriefing, SuggestedReply
 
 
+def _repair_json_text(text: str) -> str:
+    """Repair unescaped newlines/control chars inside JSON strings and trailing commas."""
+    out: list[str] = []
+    in_string = False
+    escaped = False
+
+    for ch in text:
+        if in_string:
+            if escaped:
+                out.append(ch)
+                escaped = False
+            elif ch == "\\":
+                out.append(ch)
+                escaped = True
+            elif ch == '"':
+                out.append(ch)
+                in_string = False
+            elif ch == "\n":
+                out.append("\\n")
+            elif ch == "\r":
+                out.append("\\r")
+            elif ch == "\t":
+                out.append("\\t")
+            elif ord(ch) < 0x20:
+                out.append(" ")
+            else:
+                out.append(ch)
+        else:
+            if ch == '"':
+                in_string = True
+            out.append(ch)
+
+    repaired = "".join(out)
+    return re.sub(r",\s*([}\]])", r"\1", repaired)
+
+
+def _try_parse_object(text: str) -> dict[str, Any] | None:
+    for candidate in (text, _repair_json_text(text)):
+        try:
+            parsed = json.loads(candidate)
+            if isinstance(parsed, dict):
+                return parsed
+        except json.JSONDecodeError:
+            pass
+    return None
+
+
+def _extract_first_balanced_object(text: str) -> str | None:
+    start = text.find("{")
+    if start == -1:
+        return None
+    depth = 0
+    in_string = False
+    escaped = False
+    for idx in range(start, len(text)):
+        ch = text[idx]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start : idx + 1]
+    return None
+
+
 def extract_json_object(raw: str) -> dict[str, Any]:
-    # Strip <think>...</think> blocks emitted by reasoning models (e.g. Qwen3)
-    trimmed = re.sub(r"<think>[\s\S]*?</think>", "", raw, flags=re.IGNORECASE).strip()
+    # Strip BOM and <think>...</think> blocks emitted by reasoning models (e.g. Qwen3)
+    trimmed = re.sub(r"<think>[\s\S]*?</think>", "", raw.lstrip("\ufeff"), flags=re.IGNORECASE).strip()
     if not trimmed:
         raise ValueError("模型回傳空內容，無法解析情報簡報。")
 
-    # 1. Direct JSON
-    try:
-        parsed = json.loads(trimmed)
-        if isinstance(parsed, dict):
-            return parsed
-    except json.JSONDecodeError:
-        pass
+    # 1. Direct JSON (raw + repaired)
+    direct = _try_parse_object(trimmed)
+    if direct is not None:
+        return direct
 
     # 2. Markdown code fence
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", trimmed, re.IGNORECASE)
     if fence:
-        try:
-            parsed = json.loads(fence.group(1).strip())
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            pass
+        fenced = _try_parse_object(fence.group(1).strip())
+        if fenced is not None:
+            return fenced
 
-    # 3. Outermost braces
+    # 3. First balanced `{ ... }` object
+    balanced = _extract_first_balanced_object(trimmed)
+    if balanced:
+        parsed = _try_parse_object(balanced)
+        if parsed is not None:
+            return parsed
+
+    # 4. Outermost braces fallback
     start = trimmed.find("{")
     end = trimmed.rfind("}")
     if start != -1 and end > start:
-        try:
-            parsed = json.loads(trimmed[start : end + 1])
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            pass
+        outermost = _try_parse_object(trimmed[start : end + 1])
+        if outermost is not None:
+            return outermost
 
-    raise ValueError(f"無法從模型輸出解析合法 JSON，原始片段：{trimmed[:140]}")
+    tail = f" … {trimmed[-80:]}" if len(trimmed) > 160 else ""
+    raise ValueError(f"無法從模型輸出解析合法 JSON，請重試一次。片段：{trimmed[:100]}{tail}")
 
 
 def _clamp_score(val: Any) -> int:

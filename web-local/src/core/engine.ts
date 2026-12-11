@@ -57,55 +57,186 @@ interface MLCEngineLike {
 let cachedWebLLMEngine: MLCEngineLike | null = null;
 let cachedWebLLMModelId: string | null = null;
 
+const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+
+type GeminiSchemaKind = 'router' | 'briefing';
+
+const GEMINI_ROUTER_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    mode: { type: 'STRING', enum: ['workplace', 'dating'] },
+    confidence: { type: 'INTEGER' },
+    reason: { type: 'STRING' },
+  },
+  required: ['mode', 'confidence', 'reason'],
+};
+
+const GEMINI_BRIEFING_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    detected_mode: { type: 'STRING', enum: ['workplace', 'dating'] },
+    truth: { type: 'STRING' },
+    core_intent: { type: 'STRING' },
+    action_items: {
+      type: 'ARRAY',
+      items: { type: 'STRING' },
+    },
+    radar: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          label: { type: 'STRING' },
+          score: { type: 'INTEGER' },
+          level: { type: 'STRING', enum: ['low', 'medium', 'high'] },
+          note: { type: 'STRING' },
+        },
+        required: ['label', 'score', 'level'],
+      },
+    },
+    suggested_replies: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          style: { type: 'STRING' },
+          text: { type: 'STRING' },
+        },
+        required: ['style', 'text'],
+      },
+    },
+  },
+  required: [
+    'detected_mode',
+    'truth',
+    'core_intent',
+    'action_items',
+    'radar',
+    'suggested_replies',
+  ],
+};
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function callGemini(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  userPrompt: string
-): Promise<string> {
+  userPrompt: string,
+  schemaKind: GeminiSchemaKind,
+  onProgress?: (update: ProgressUpdate) => void
+): Promise<{ text: string; usedModel: string }> {
   if (!apiKey.trim()) {
     throw new Error('請先在右側設定面板填入 Gemini API Key（Google AI Studio 可免費取得），或切換至 Demo / WebLLM 模式。');
   }
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey.trim(),
-    },
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: userPrompt }],
+  const candidateModels = [
+    model,
+    ...GEMINI_MODELS.map((m) => m.id).filter((id) => id !== model),
+  ];
+
+  let lastStatus = 0;
+  let lastErrSnippet = '';
+
+  for (let mIdx = 0; mIdx < candidateModels.length; mIdx += 1) {
+    const currentModel = candidateModels[mIdx];
+    const maxAttempts = mIdx === 0 ? 2 : 1;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      if (mIdx > 0 && attempt === 1) {
+        onProgress?.({
+          stage: 'analyzing',
+          message: `原模型目前尖峰高負載 (${lastStatus})，自動切換備援模型 ${currentModel}…`,
+        });
+      }
+
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(currentModel)}:generateContent`;
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim(),
         },
-      ],
-      generationConfig: {
-        temperature: 0.4,
-        responseMimeType: 'application/json',
-      },
-    }),
-  });
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: userPrompt }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.4,
+            maxOutputTokens: 8192,
+            responseMimeType: 'application/json',
+            responseSchema:
+              schemaKind === 'router' ? GEMINI_ROUTER_SCHEMA : GEMINI_BRIEFING_SCHEMA,
+          },
+        }),
+      });
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Gemini API 呼叫失敗 (${response.status})：${errText.slice(0, 220)}`);
+      if (response.ok) {
+        const data = (await response.json()) as {
+          candidates?: Array<{
+            finishReason?: string;
+            content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+          }>;
+        };
+        const candidate = data.candidates?.[0];
+        const parts = candidate?.content?.parts ?? [];
+        // Exclude thinking parts emitted by Gemini 3.x / 4 thinking models
+        const nonThoughtText = parts
+          .filter((p) => !p.thought && typeof p.text === 'string')
+          .map((p) => p.text ?? '')
+          .join('')
+          .trim();
+        const fallbackText = parts
+          .map((p) => p.text ?? '')
+          .join('')
+          .trim();
+        const text = nonThoughtText || fallbackText;
+        if (!text) {
+          throw new Error('Gemini API 未回傳內容，請檢查模型名稱或稍後再試。');
+        }
+        return { text, usedModel: currentModel };
+      }
+
+      const errText = await response.text().catch(() => '');
+      lastStatus = response.status;
+      lastErrSnippet = errText.slice(0, 220);
+
+      const isTransient = TRANSIENT_HTTP_STATUSES.has(response.status);
+      const isModelUnavailable = response.status === 404;
+
+      if (isTransient && attempt < maxAttempts) {
+        onProgress?.({
+          stage: 'analyzing',
+          message: `Gemini ${currentModel} 暫時高負載 (${response.status})，1.2 秒後自動重試…`,
+        });
+        await sleep(1200);
+        continue;
+      }
+
+      if (isTransient || isModelUnavailable) {
+        // Move on to next fallback Gemini model
+        break;
+      }
+
+      // Auth / bad request errors (400, 401, 403): fail fast
+      throw new Error(`Gemini API 呼叫失敗 (${response.status})：${lastErrSnippet}`);
+    }
   }
 
-  const data = (await response.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new Error('Gemini API 未回傳內容，請檢查模型名稱或稍後再試。');
+  if (lastStatus === 503 || lastStatus === 429) {
+    throw new Error(
+      `Gemini 服務目前處於尖峰高負載（HTTP ${lastStatus}），已自動重試並嘗試所有備援模型仍暫時忙碌。請稍候 10～30 秒再試，或先切換至 Groq / WebLLM 模式。`
+    );
   }
-  return text;
+  throw new Error(`Gemini API 呼叫失敗 (${lastStatus})：${lastErrSnippet}`);
 }
 
 async function callGroq(
@@ -360,15 +491,23 @@ async function runProviderCall(
   config: EngineConfig,
   systemPrompt: string,
   userPrompt: string,
+  schemaKind: GeminiSchemaKind,
   onProgress?: (update: ProgressUpdate) => void
-): Promise<string> {
+): Promise<{ text: string; usedModel?: string }> {
   switch (config.provider) {
     case 'gemini':
-      return callGemini(config.geminiApiKey, config.geminiModel, systemPrompt, userPrompt);
+      return callGemini(
+        config.geminiApiKey,
+        config.geminiModel,
+        systemPrompt,
+        userPrompt,
+        schemaKind,
+        onProgress
+      );
     case 'groq':
-      return callGroq(config.groqApiKey, config.groqModel, systemPrompt, userPrompt);
+      return { text: await callGroq(config.groqApiKey, config.groqModel, systemPrompt, userPrompt) };
     case 'webllm':
-      return callWebLLM(config.webllmModel, systemPrompt, userPrompt, onProgress);
+      return { text: await callWebLLM(config.webllmModel, systemPrompt, userPrompt, onProgress) };
     default:
       throw new Error('Demo 模式不呼叫外部推理引擎。');
   }
@@ -443,13 +582,14 @@ export async function analyzeConversation(
       stage: 'routing',
       message: '正在透過 shared/skills/router.md 判斷對話情境…',
     });
-    const rawRouter = await runProviderCall(
+    const rawRouterRes = await runProviderCall(
       config,
       buildRouterSystemPrompt(),
       contextPrompt,
+      'router',
       onProgress
     );
-    routerResult = parseRouterResult(rawRouter);
+    routerResult = parseRouterResult(rawRouterRes.text);
     resolvedMode = routerResult.mode;
   } else {
     resolvedMode = requestedMode;
@@ -463,17 +603,24 @@ export async function analyzeConversation(
         : '已載入 dating.md，正在解碼潛台詞與好感訊號…',
   });
 
-  const rawBriefing = await runProviderCall(
+  const rawBriefingRes = await runProviderCall(
     config,
     buildAnalysisSystemPrompt(resolvedMode),
     contextPrompt,
+    'briefing',
     onProgress
   );
-  const briefing = parseBriefingResult(rawBriefing, resolvedMode);
+  const briefing = parseBriefingResult(rawBriefingRes.text, resolvedMode);
+
+  const usedGeminiModel = rawBriefingRes.usedModel || config.geminiModel;
+  const geminiLabel =
+    usedGeminiModel !== config.geminiModel
+      ? `Gemini · ${usedGeminiModel} (自動備援)`
+      : `Gemini · ${usedGeminiModel}`;
 
   const modelLabel =
     config.provider === 'gemini'
-      ? `Gemini · ${config.geminiModel}`
+      ? geminiLabel
       : config.provider === 'groq'
         ? `Groq · ${config.groqModel}`
         : `WebLLM · ${config.webllmModel}`;

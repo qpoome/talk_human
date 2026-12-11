@@ -617,3 +617,114 @@ def test_system_settings_secret_encryption_and_legacy_plaintext(tmp_path: Path) 
         assert app2.state.settings.line_channel_secret == "line_raw_secret_abc"
         assert app2.state.settings.groq_api_key == "gsk_legacy_plaintext_key"
 
+
+def test_gemini_503_retries_and_falls_back_to_secondary_model(monkeypatch) -> None:
+    import asyncio
+    import httpx
+    from app.core import engine as engine_mod
+    from app.core.skills import SkillLoader
+
+    called_urls: list[str] = []
+
+    async def no_sleep(_sec: float) -> None:
+        return None
+
+    monkeypatch.setattr(engine_mod.asyncio, "sleep", no_sleep)
+
+    class FakeAsyncClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url: str, headers=None, json=None):
+            called_urls.append(url)
+            req = httpx.Request("POST", url)
+            if "gemini-3.5-flash-lite" in url:
+                return httpx.Response(
+                    503,
+                    request=req,
+                    json={"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}},
+                )
+            briefing_json = {
+                "detected_mode": "workplace",
+                "truth": "主管只是想確認交付時程。",
+                "core_intent": "對齊進度與截止時間。",
+                "action_items": ["回覆明確完成時間"],
+                "radar": [
+                    {"label": "情緒雜訊值", "score": 70, "level": "medium"},
+                    {"label": "真實急迫度", "score": 60, "level": "medium"},
+                ],
+                "suggested_replies": [
+                    {"style": "專業對齊版", "text": "收到，預計明天中午前提供初版。"},
+                    {"style": "佛系保命版", "text": "了解，我先整理進度等等同步。"},
+                ],
+            }
+            return httpx.Response(
+                200,
+                request=req,
+                json={"candidates": [{"content": {"parts": [{"text": json_dumps(briefing_json)}]}}]},
+            )
+
+    json_dumps = json.dumps
+    monkeypatch.setattr(engine_mod.httpx, "AsyncClient", FakeAsyncClient)
+
+    settings = Settings(
+        ai_provider="gemini",
+        gemini_api_key="AIzaFakeKeyForFallbackTest",
+        gemini_model="gemini-3.5-flash-lite",
+    )
+    hybrid = engine_mod.HybridEngine(settings=settings, skill_loader=SkillLoader(settings.shared_dir))
+    out = asyncio.run(
+        hybrid.analyze(
+            context_prompt="測試上下文",
+            latest_message="明天開會前我要看到",
+            requested_mode="workplace",
+            window_turns_used=0,
+        )
+    )
+    # 2 attempts on primary (503 -> retry 503) + 1 attempt on fallback (200)
+    assert len(called_urls) == 3
+    assert "gemini-3.5-flash-lite" in called_urls[0]
+    assert "gemini-3.5-flash-lite" in called_urls[1]
+    assert "gemini-3.6-flash" in called_urls[2]
+    assert "gemini-3.6-flash (自動備援)" in out.model_label
+    assert out.briefing.truth == "主管只是想確認交付時程。"
+
+
+def test_parser_repairs_newlines_trailing_commas_and_think_blocks() -> None:
+    from app.core.parser import parse_briefing_result
+
+    messy_llm_output = """<think>
+Let me think about {this} carefully...
+</think>
+Here is the JSON:
+{
+  "detected_mode": "dating",
+  "truth": "她其實在試探你週末有沒有空，
+不是真的隨便。",
+  "core_intent": "希望你主動提出具體邀約。",
+  "action_items": ["直接提出時間與地點",],
+  "radar": [
+    {"label": "曖昧丟球率", "score": 88, "level": "high",},
+    {"label": "反話指數", "score": 76, "level": "high"},
+  ],
+  "suggested_replies": [
+    {"style": "幽默接球版", "text": "那這週六晚上拉麵店見？
+我請客！",},
+    {"style": "直球升溫版", "text": "這週六我剛好有空，一起去吃拉麵吧！"},
+  ],
+}
+Hope this helps! {extra}"""
+
+    briefing = parse_briefing_result(messy_llm_output, "dating")
+    assert briefing.detected_mode == "dating"
+    assert "試探你週末有沒有空" in briefing.truth
+    assert len(briefing.radar) == 2
+    assert len(briefing.suggested_replies) == 2
+    assert "我請客！" in briefing.suggested_replies[0].text
+
