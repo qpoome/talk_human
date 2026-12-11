@@ -379,7 +379,7 @@ def test_admin_console_monitoring_and_live_settings_persistence(tmp_path: Path) 
                     "line_channel_secret": "line_sec_999999",
                     "slack_bot_token": "xoxb-secret-token-888",
                     "gemini_api_key": "AIzaSySecretKey12345",
-                    "gemini_model": "gemini-2.5-flash-lite",
+                    "gemini_model": "gemini-3.5-flash-lite",
                     "memory_window_size": 10,
                     "ai_provider": "demo",
                 }
@@ -391,7 +391,7 @@ def test_admin_console_monitoring_and_live_settings_persistence(tmp_path: Path) 
         assert saved["line_channel_secret"]["configured"] is True
         assert "999999" not in saved["line_channel_secret"]["masked"]
         assert saved["slack_bot_token"]["configured"] is True
-        assert saved["gemini_model"] == "gemini-2.5-flash-lite"
+        assert saved["gemini_model"] == "gemini-3.5-flash-lite"
 
         # Sending blank secret preserves existing secret
         put_res2 = client.put(
@@ -430,7 +430,7 @@ def test_admin_console_monitoring_and_live_settings_persistence(tmp_path: Path) 
         cfg = restarted.get("/admin/api/settings").json()
         assert cfg["app_base_url"] == "https://bot.example.com"
         assert cfg["memory_window_size"] == 9
-        assert cfg["gemini_model"] == "gemini-2.5-flash-lite"
+        assert cfg["gemini_model"] == "gemini-3.5-flash-lite"
         assert cfg["line_channel_secret"]["configured"] is True
         assert cfg["slack_bot_token"]["configured"] is True
 

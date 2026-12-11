@@ -18,9 +18,9 @@ export interface ProgressUpdate {
 }
 
 export const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (推薦)' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (極速)' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (推薦 · 極速)' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (均衡進階)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (高效新世代)' },
 ];
 
 export const GROQ_MODELS = [
@@ -30,19 +30,23 @@ export const GROQ_MODELS = [
 ];
 
 export const WEBLLM_MODELS = [
-  { id: 'Qwen2.5-3B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 3B Instruct (繁中推薦 · ~2GB)' },
-  { id: 'Llama-3.2-3B-Instruct-q4f16_1-MLC', label: 'Llama 3.2 3B Instruct (~2GB)' },
-  { id: 'Qwen2.5-1.5B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 1.5B Instruct (輕量 · ~1GB)' },
+  { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 7B Instruct (推薦 · 繁中穩定 · ~5.1GB VRAM)' },
+  { id: 'Qwen3.5-9B-q4f16_1-MLC', label: 'Qwen3.5 9B (最強中文理解 · ~6.4GB VRAM)' },
+  { id: 'Qwen3-8B-q4f16_1-MLC', label: 'Qwen3 8B (高效中文 · ~5.7GB VRAM)' },
+  { id: 'Llama-3.1-8B-Instruct-q4f16_1-MLC', label: 'Llama 3.1 8B Instruct (多語通用 · ~5.0GB VRAM)' },
+  { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen3.5 4B (中階顯卡備選 · ~3.9GB VRAM)' },
 ];
 
 // Cached WebLLM runtime so subsequent calls stay instant without re-loading weights
 interface MLCEngineLike {
+  unload?: () => Promise<void>;
   chat: {
     completions: {
       create: (req: {
         messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>;
         temperature?: number;
         max_tokens?: number;
+        extra_body?: { enable_thinking?: boolean };
       }) => Promise<{
         choices: Array<{ message?: { content?: string | null } }>;
       }>;
@@ -160,6 +164,17 @@ async function ensureWebLLMEngine(
     return cachedWebLLMEngine;
   }
 
+  // Release previous model weights from GPU VRAM before loading another 7B/9B model
+  if (cachedWebLLMEngine?.unload) {
+    try {
+      await cachedWebLLMEngine.unload();
+    } catch {
+      // Ignore cleanup errors and proceed with new engine
+    }
+    cachedWebLLMEngine = null;
+    cachedWebLLMModelId = null;
+  }
+
   onProgress?.({
     stage: 'loading-model',
     message: `正在初始化本地模型 ${modelId}（首次需下載並快取於瀏覽器）…`,
@@ -189,9 +204,11 @@ async function callWebLLM(
   onProgress?: (update: ProgressUpdate) => void
 ): Promise<string> {
   const engine = await ensureWebLLMEngine(modelId, onProgress);
+  const isQwen3Family = modelId.startsWith('Qwen3');
   const completion = await engine.chat.completions.create({
     temperature: 0.35,
-    max_tokens: 900,
+    max_tokens: 1500,
+    ...(isQwen3Family ? { extra_body: { enable_thinking: false } } : {}),
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userPrompt },

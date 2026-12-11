@@ -45,9 +45,21 @@ function loadConfig(): EngineConfig {
     const raw = localStorage.getItem(CONFIG_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_CONFIG };
     const parsed = JSON.parse(raw) as Partial<EngineConfig>;
+    const validGeminiIds = new Set(GEMINI_MODELS.map((m) => m.id));
+    const validWebllmIds = new Set(WEBLLM_MODELS.map((m) => m.id));
+    const geminiModel =
+      parsed.geminiModel && validGeminiIds.has(parsed.geminiModel)
+        ? parsed.geminiModel
+        : DEFAULT_CONFIG.geminiModel;
+    const webllmModel =
+      parsed.webllmModel && validWebllmIds.has(parsed.webllmModel)
+        ? parsed.webllmModel
+        : DEFAULT_CONFIG.webllmModel;
     return {
       ...DEFAULT_CONFIG,
       ...parsed,
+      geminiModel,
+      webllmModel,
       windowSize: Math.max(5, Math.min(10, Number(parsed.windowSize ?? 8))),
     };
   } catch {

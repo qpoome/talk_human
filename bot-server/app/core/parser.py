@@ -8,7 +8,8 @@ from ..schemas import RadarItem, RadarLevel, ResolvedMode, RouterResult, Subtext
 
 
 def extract_json_object(raw: str) -> dict[str, Any]:
-    trimmed = raw.strip()
+    # Strip <think>...</think> blocks emitted by reasoning models (e.g. Qwen3)
+    trimmed = re.sub(r"<think>[\s\S]*?</think>", "", raw, flags=re.IGNORECASE).strip()
     if not trimmed:
         raise ValueError("模型回傳空內容，無法解析情報簡報。")
 

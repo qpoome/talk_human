@@ -12,7 +12,8 @@ import type {
  * or stray prose frequently emitted by smaller local models (e.g. WebLLM 3B).
  */
 export function extractJsonObject(raw: string): Record<string, unknown> {
-  const trimmed = raw.trim();
+  // Strip <think>...</think> reasoning blocks emitted by Qwen3 / R1 style models
+  const trimmed = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   if (!trimmed) {
     throw new Error('模型回傳空內容，無法解析情報簡報。');
   }

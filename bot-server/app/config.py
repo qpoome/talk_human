@@ -30,7 +30,7 @@ class Settings(BaseSettings):
     # AI Inference Engine
     ai_provider: str = Field(default="demo")  # demo | gemini | groq
     gemini_api_key: str = Field(default="")
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default="gemini-3.5-flash-lite")
     groq_api_key: str = Field(default="")
     groq_model: str = Field(default="llama-3.3-70b-versatile")
 

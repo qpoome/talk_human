@@ -709,9 +709,9 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             <label>Gemini 模型名稱</label>
             <input type="text" id="cfg-gemini_model" list="gemini-model-list" />
             <datalist id="gemini-model-list">
-              <option value="gemini-2.5-flash"></option>
-              <option value="gemini-2.0-flash"></option>
-              <option value="gemini-2.5-flash-lite"></option>
+              <option value="gemini-3.5-flash-lite"></option>
+              <option value="gemini-3.6-flash"></option>
+              <option value="gemini-4-hydrogen"></option>
             </datalist>
           </div>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
@@ -880,7 +880,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       document.getElementById('cfg-slack_client_id').value = cfg.slack_client_id || '';
       document.getElementById('cfg-ai_provider').value = cfg.ai_provider || 'demo';
       document.getElementById('cfg-memory_window_size').value = cfg.memory_window_size || 8;
-      document.getElementById('cfg-gemini_model').value = cfg.gemini_model || 'gemini-2.5-flash';
+      document.getElementById('cfg-gemini_model').value = cfg.gemini_model || 'gemini-3.5-flash-lite';
       document.getElementById('cfg-groq_model').value = cfg.groq_model || 'llama-3.3-70b-versatile';
 
       ['line_channel_secret','line_channel_access_token','line_login_channel_secret',
