@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from ..schemas import ResolvedMode
+from .catalog import SKILLS
 
 
 class SkillLoader:
@@ -12,9 +13,12 @@ class SkillLoader:
     def __init__(self, shared_dir: Path) -> None:
         self.shared_dir = shared_dir
         self.skills_dir = shared_dir / "skills"
+        self.demo = json.loads((shared_dir / "demo.json").read_text(encoding="utf-8"))
         self.schema_path = shared_dir / "schema.json"
 
     def read_skill(self, name: str) -> str:
+        if name != "router" and name not in SKILLS:
+            raise ValueError("未知情境")
         path = self.skills_dir / f"{name}.md"
         if not path.exists():
             raise FileNotFoundError(f"Skill file not found: {path}")
@@ -24,6 +28,7 @@ class SkillLoader:
         if not self.schema_path.exists():
             raise FileNotFoundError(f"Schema file not found: {self.schema_path}")
         data = json.loads(self.schema_path.read_text(encoding="utf-8"))
+        data["properties"]["detected_mode"]["enum"] = list(SKILLS)
         return json.dumps(data, ensure_ascii=False, indent=2)
 
     def build_router_system_prompt(self) -> str:
@@ -31,6 +36,7 @@ class SkillLoader:
         return "\n\n".join(
             [
                 router_md,
+                "所有可選情境：" + json.dumps(SKILLS, ensure_ascii=False),
                 "## 強制輸出限制\n僅回傳合法 JSON，不得包含 Markdown 說明或任何額外文字。",
             ]
         )
@@ -41,6 +47,7 @@ class SkillLoader:
         return "\n\n".join(
             [
                 skill_md,
+                (self.shared_dir / "tasks" / "interpret.md").read_text(encoding="utf-8"),
                 f"## 統一輸出 JSON Schema（必須嚴格遵守，僅回傳純 JSON 物件）\n```json\n{schema_text}\n```",
             ]
         )

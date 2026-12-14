@@ -1,0 +1,13 @@
+**
+!bot-server/
+!bot-server/requirements.txt
+!bot-server/.env.example
+!bot-server/app/
+!bot-server/app/**/*.py
+!bot-server/scripts/
+!bot-server/scripts/*.py
+!shared/
+!shared/**/*.md
+!shared/**/*.json
+**/.env
+**/__pycache__/

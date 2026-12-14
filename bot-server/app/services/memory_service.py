@@ -21,12 +21,14 @@ def get_window_turns(
     group_id: str,
     target_name: str,
     window_size: int,
+    user_id: str,
 ) -> list[MessageTurn]:
-    """Fetch the most recent N turns for (group_id, target_name) in chronological order."""
+    """Fetch the most recent N turns for (user_id, group_id, target_name) in chronological order."""
     stmt = (
         select(MessageTurn)
         .where(
             MessageTurn.group_id == group_id,
+            MessageTurn.user_id == user_id,
             MessageTurn.target_name == target_name,
         )
         .order_by(MessageTurn.id.desc())
@@ -91,14 +93,14 @@ def add_turn(
     return turn
 
 
-def list_targets(db: Session, group_id: str) -> list[TargetSummary]:
+def list_targets(db: Session, group_id: str, user_id: str) -> list[TargetSummary]:
     stmt = (
         select(
             MessageTurn.target_name,
             func.count(MessageTurn.id),
             func.max(MessageTurn.created_at),
         )
-        .where(MessageTurn.group_id == group_id)
+        .where(MessageTurn.group_id == group_id, MessageTurn.user_id == user_id)
         .group_by(MessageTurn.target_name)
         .order_by(func.max(MessageTurn.created_at).desc())
     )
@@ -108,9 +110,10 @@ def list_targets(db: Session, group_id: str) -> list[TargetSummary]:
     ]
 
 
-def clear_target(db: Session, group_id: str, target_name: str) -> int:
+def clear_target(db: Session, group_id: str, target_name: str, user_id: str) -> int:
     stmt = delete(MessageTurn).where(
         MessageTurn.group_id == group_id,
+        MessageTurn.user_id == user_id,
         MessageTurn.target_name == target_name.strip(),
     )
     result = db.execute(stmt)

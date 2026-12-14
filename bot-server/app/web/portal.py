@@ -16,6 +16,7 @@ from ..core.security import (
     verify_session_cookie,
 )
 from ..models import Group, GroupMember, PlatformIdentity, User
+from ..core.catalog import MODE_OPTIONS
 from ..services import auth_service, group_service, memory_service
 
 SESSION_COOKIE = "subtext_bot_session"
@@ -304,9 +305,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                       <input name="name" required placeholder="例如：公司群" />
                       <label>預設 Skill 模式</label>
                       <select name="default_mode">
-                        <option value="workplace">workplace（職場去噪）</option>
-                        <option value="dating">dating（直男救星）</option>
-                        <option value="auto">auto（自動路由）</option>
+                        {MODE_OPTIONS}
                       </select>
                       <button type="submit">建立並指定</button>
                     </form>
@@ -327,8 +326,8 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
 
               <!-- Right Column: Selected Group Members & Targets Inspector -->
               <div class="card" id="group-detail-card">
-                <h2>👥 群組人員與對話對象</h2>
-                <div id="group-detail-body" class="muted">點選左側任一群組的「查看人員」，即可檢視群組成員與對象紀錄。</div>
+                <h2>👥 群組人員與我的對話對象</h2>
+                <div id="group-detail-body" class="muted">點選左側任一群組的「查看人員」，即可檢視群組成員與自己的對象紀錄。</div>
               </div>
             </div>
 
@@ -367,7 +366,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                     </div>
                     <h3 style="font-size:14px;margin-top:14px;">群組人員（共 ${{g.members.length}} 人）</h3>
                     <div class="list">${{membersHtml}}</div>
-                    <h3 style="font-size:14px;margin-top:18px;">群組內對象脈絡（/message {{姓名}}）</h3>
+                    <h3 style="font-size:14px;margin-top:18px;">我的私人對象紀錄（/message {{姓名}}）</h3>
                     <div class="list">${{targetsHtml}}</div>
                   `;
                 }} catch(err) {{
@@ -387,7 +386,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         request: Request,
         db: Session = Depends(get_db),
     ) -> dict[str, Any]:
-        """Protected API allowing a group member to view that group's members & targets."""
+        """Protected API allowing a group member to view members & the caller's private targets."""
         user = current_user(request, db)
         if not user:
             raise HTTPException(status_code=401, detail="請先登入")
@@ -416,7 +415,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         for ident in identities:
             platforms_by_user.setdefault(ident.user_id, []).append(ident.platform)
 
-        targets = memory_service.list_targets(db, group.id)
+        targets = memory_service.list_targets(db, group.id, user.id)
         return {
             "id": group.id,
             "name": group.name,
@@ -472,8 +471,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         ident = db.get(PlatformIdentity, identity_id)
         if ident and ident.user_id == user.id:
             platform_name = ident.platform.upper()
-            db.delete(ident)
-            db.commit()
+            auth_service.unlink_platform_identity(db, ident.platform, ident.platform_user_id)
             return RedirectResponse(
                 url=f"/auth?{urlencode({'msg': f'已解除 {platform_name} 綁定'})}",
                 status_code=303,
@@ -672,7 +670,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         if not user:
             return RedirectResponse(url="/auth", status_code=303)
         try:
-            group = group_service.create_group(db, user, name=name, default_mode=default_mode)  # type: ignore[arg-type]
+            group = group_service.create_group(db, user, name=name, default_mode=default_mode)
             return RedirectResponse(
                 url=f"/auth?{urlencode({'msg': f'已建立並指定群組「{group.name}」（ID: {group.id}）', 'inspect': group.id})}",
                 status_code=303,

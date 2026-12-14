@@ -14,15 +14,17 @@ from fastapi.testclient import TestClient
 from app.adapters import slack as slack_adapter
 from app.config import Settings
 from app.core.security import SECRET_ENC_PREFIX
-from app.main import create_app
+from app.factory import create_app
 from app.models import SystemSetting
 
 
 def make_test_client(tmp_path: Path) -> TestClient:
     db_file = tmp_path / "test_bot.db"
     settings = Settings(
+        _env_file=None,
         app_base_url="http://testserver",
-        secret_key="unit-test-secret-key",
+        secret_key="unit-test-secret-key".ljust(32, "0"),
+        admin_password="test-admin-password",
         enable_simulator=True,
         database_url=f"sqlite:///{db_file.as_posix()}",
         memory_window_size=6,
@@ -33,7 +35,7 @@ def make_test_client(tmp_path: Path) -> TestClient:
         slack_bot_token="",
     )
     app = create_app(custom_settings=settings)
-    return TestClient(app)
+    return TestClient(app, client=("127.0.0.1", 5000))
 
 
 def test_cross_platform_login_groups_and_message_isolation(tmp_path: Path) -> None:
@@ -130,8 +132,8 @@ def test_cross_platform_login_groups_and_message_isolation(tmp_path: Path) -> No
             },
         )
         msg1_reply = r_msg1.json()["reply"]
-        assert "📌 一句話真相" in msg1_reply
-        assert "🎯 核心任務／真實意圖" in msg1_reply
+        assert "📌 字面重點" in msg1_reply
+        assert "🎯 可能解讀與下一步" in msg1_reply
         assert "📊 情緒／訊號雷達" in msg1_reply
         assert "💬 高情商推薦回覆" in msg1_reply
         assert "參考上下文 0 輪" in msg1_reply
@@ -209,6 +211,18 @@ def test_cross_platform_login_groups_and_message_isolation(tmp_path: Path) -> No
         assert "共 2 人" in members_reply
         assert "@alice" in members_reply
         assert "@bob" in members_reply
+
+        def command(uid, text):
+            return client.post("/api/simulate", json={
+                "platform": "slack", "platform_user_id": uid, "text": text
+            }).json()["reply"]
+
+        assert "還沒有任何對象" in command("U_slack_bob", "/targets")
+        assert "尚無" in command("U_slack_bob", "/history 王主管")
+        assert not client.get(f"/auth/api/groups/{group_id}").json()["targets"]
+        assert "參考上下文 0 輪" in command("U_slack_bob", "/message 王主管 請確認")
+        assert "刪除 1 筆" in command("U_slack_bob", "/clear 王主管")
+        assert "自己去看" in command("U_slack_alice", "/history 王主管")
 
 
 def test_line_and_slack_webhook_signatures(tmp_path: Path) -> None:
@@ -295,8 +309,9 @@ def test_admin_console_monitoring_and_live_settings_persistence(tmp_path: Path) 
 
     def build_client() -> TestClient:
         settings = Settings(
+            _env_file=None,
             app_base_url="http://testserver",
-            secret_key="admin-test-secret",
+            secret_key="admin-test-secret".ljust(32, "0"),
             admin_password="init_admin_pw",
             enable_simulator=True,
             database_url=db_url,
@@ -438,8 +453,10 @@ def test_admin_console_monitoring_and_live_settings_persistence(tmp_path: Path) 
 def test_webhook_fail_closed_when_secrets_unconfigured(tmp_path: Path) -> None:
     db_file = tmp_path / "fail_closed.db"
     settings = Settings(
+        _env_file=None,
         app_base_url="http://testserver",
-        secret_key="fail-closed-secret",
+        secret_key="fail-closed-secret".ljust(32, "0"),
+        admin_password="test-admin-password",
         database_url=f"sqlite:///{db_file.as_posix()}",
         line_channel_secret="",
         slack_signing_secret="",
@@ -523,7 +540,7 @@ def test_slack_async_response_url_and_retry_dedup(tmp_path: Path, monkeypatch) -
         assert "⏳" in resp.json()["text"]
         assert len(delivered) == 1
         assert delivered[0][0] == valid_url
-        assert "📌 一句話真相" in delivered[0][1]
+        assert "📌 字面重點" in delivered[0][1]
 
         # 2. Untrusted response_url (SSRF attempt) -> never dispatched to external host
         delivered.clear()
@@ -540,7 +557,7 @@ def test_slack_async_response_url_and_retry_dedup(tmp_path: Path, monkeypatch) -
         evil_resp = client.post("/webhooks/slack/commands", content=evil_body, headers=evil_headers)
         assert evil_resp.status_code == 200
         assert len(delivered) == 0
-        assert "📌 一句話真相" in evil_resp.json()["text"]
+        assert "📌 字面重點" in evil_resp.json()["text"]
 
         # 3. Slack Events API retry header is ignored to prevent duplicate processing
         ev_body = json.dumps(
@@ -570,8 +587,9 @@ def test_system_settings_secret_encryption_and_legacy_plaintext(tmp_path: Path) 
 
     def build_app():
         settings = Settings(
+            _env_file=None,
             app_base_url="http://testserver",
-            secret_key="encryption-test-secret-key",
+            secret_key="encryption-test-secret-key".ljust(32, "0"),
             admin_password="pw_enc_123",
             database_url=db_url,
         )
@@ -674,6 +692,7 @@ def test_gemini_503_retries_and_falls_back_to_secondary_model(monkeypatch) -> No
     monkeypatch.setattr(engine_mod.httpx, "AsyncClient", FakeAsyncClient)
 
     settings = Settings(
+        _env_file=None,
         ai_provider="gemini",
         gemini_api_key="AIzaFakeKeyForFallbackTest",
         gemini_model="gemini-3.5-flash-lite",

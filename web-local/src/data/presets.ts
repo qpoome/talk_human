@@ -21,9 +21,9 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     demoRouterReason: '對話包含主管、客戶改需求、簡報交付與隔日開會期限，明確屬於職場情境。',
     demoBriefing: {
       detected_mode: 'workplace',
-      truth: '主管沒說清楚客戶新需求是什麼，卻想把「明天開會出包」的責任先轉嫁給你，同時催你今晚加急調整簡報。',
+      truth: '主管希望明早 9 點開會前確認提案，但還沒說明客戶改了哪些要求。',
       core_intent:
-        '希望你主動追問客戶變更細節並補救明天 9 點的簡報；但對方刻意用「老闆很看重」「你再想想」來施加情緒壓力，避免自己承擔溝通疏漏。',
+        '「老闆很看重」可能讓人有壓力。先問清楚新方向，再談時程，現在還無法判斷誰該負責。',
       action_items: [
         '先要到「客戶修改後的具體要求」，避免半夜盲改做白工。',
         '用書面確認今晚能調整的範圍與交付時間，留存紀錄。',
@@ -70,9 +70,9 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     demoRouterReason: '涉及專案報表、同事協作與工作量轉移，屬於典型職場邊界溝通。',
     demoBriefing: {
       detected_mode: 'workplace',
-      truth: '對方不想花時間學報表工具，想用稱讚與「很快啦」把原本屬於他的工作打包丟給你做。',
+      truth: '同事覺得報表操作複雜，希望你幫忙拉數據。',
       core_intent:
-        '透過捧高你（「大神」「10 分鐘就搞定」）與綁定集體利益（「同一個專案」），讓你不好意思拒絕，直接代勞拉數據。',
+        '「10 分鐘」只是對方的估計，可能低估了工時。你可以先確認需要幫到哪一步。',
       action_items: [
         '不要被「10 分鐘搞定」帶節奏，避免建立以後都找你代做的先例。',
         '若真的要協助，只提供「卡關排除」或明確告知自己手邊排程已滿。',
@@ -101,7 +101,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   {
     id: 'dating-soft-ball',
     title: '曖昧對象偷偷丟球',
-    badge: '直男救星',
+    badge: '感情互動',
     modeHint: 'dating',
     history: [
       {
@@ -118,11 +118,11 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     demoRouterReason: '主動分享日常並暗示週末空檔與使用者公司附近的餐廳，明顯屬於曖昧互動。',
     demoBriefing: {
       detected_mode: 'dating',
-      truth: '對方在給你一顆超明顯的直球：這週末有空，而且很想跟你一起去吃你公司附近那家拉麵店。',
+      truth: '對方分享了一間你公司附近的拉麵店，也提到朋友這週末沒空。',
       core_intent:
-        '刻意提到「你公司附近」「朋友這週末都沒空」「好可惜」，就是幫你鋪好最自然的台階，等你順勢開口約她。',
+        '地點和時間可能是在暗示邀約，也可能只是分享新發現。',
       action_items: [
-        '立刻接球！不要回「那真的很可惜」或「改天可以找朋友去」。',
+        '有興趣的話，可以先問對方想不想一起去。',
         '直接給出具體時間選項（例如週五晚或週六晚），把邀約落地。',
       ],
       radar: [
@@ -149,7 +149,7 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
   {
     id: 'dating-reverse-psychology',
     title: '反話與安全感試探',
-    badge: '直男救星',
+    badge: '感情互動',
     modeHint: 'dating',
     history: [
       {
@@ -166,12 +166,12 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     demoRouterReason: '伴隨晚回訊息後的退讓與反話語氣，屬於情感安全感試探情境。',
     demoBriefing: {
       detected_mode: 'dating',
-      truth: '她其實有點委屈、擔心自己打擾到你或在你心裡不夠重要，並不是真的不想見面，而是在等你確認「你是想見她的」。',
+      truth: '對方說週末不必勉強見面，希望你休息。',
       core_intent:
-        '用主動退讓（「不用勉強」「不用管我」）來保護自尊，同時測試你的態度：你是如釋重負直接取消，還是會反過來安撫她並堅定赴約。',
+        '可能是體貼，也可能希望有些空間。這句話不足以判斷對方是否失望。',
       action_items: [
-        '千萬不要回「好喔那我這週末先休息」或「謝謝體諒」。',
-        '先接住她的情緒，明確表達「見你不是勉強，而是我很期待」。',
+        '先謝謝對方體諒，避免直接認定是反話。',
+        '若還沒確認行程，留給對方選擇的空間。',
       ],
       radar: [
         { label: '反話／試探指數', score: 89, level: 'high', note: '連用三次「不用／沒關係」為典型退讓訊號' },
@@ -181,11 +181,11 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
       suggested_replies: [
         {
           style: '直球升溫版',
-          text: '哪有勉強，這週撐完加班最期待的就是週末跟你見面耶。剛才晚回抱歉，週末我們照舊，我想見你。',
+          text: '謝謝你體諒。週末不勉強，我也希望你能好好休息。',
         },
         {
           style: '幽默接球版',
-          text: '怎麼可能不管你！加班歸加班，週末的充電行程還是得靠跟你吃飯才補得回來，位置都還沒取消喔～',
+          text: '收到，這週先讓行事曆也休個假～',
         },
         {
           style: '穩重留白版',

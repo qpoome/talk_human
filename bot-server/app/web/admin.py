@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import json
 from typing import Any
 from urllib.parse import urlencode
 
@@ -14,7 +15,8 @@ from ..config import Settings
 from ..core.engine import HybridEngine
 from ..core.security import sign_session_cookie, verify_session_cookie
 from ..models import Group, GroupMember, MessageTurn, PlatformIdentity, User
-from ..services import config_service, group_service
+from ..core.catalog import MODE_OPTIONS, MODES
+from ..services import auth_service, config_service, group_service, relay_service
 
 ADMIN_COOKIE = "subtext_admin_session"
 ADMIN_SUBJECT = "__local_admin__"
@@ -107,7 +109,7 @@ def create_admin_router(
     <p>監控所有登入人員與群組，並集中管理 LINE Bot、Slack App 與 AI 模型設定。</p>
     {err_html}
     <form method="post" action="/admin/login">
-      <label for="password">管理員密碼（初始值見 <code>.env</code> 的 <code>ADMIN_PASSWORD</code>，預設 <code>admin123</code>）</label>
+      <label for="password">管理員密碼（初始值見 <code>.env</code> 的 <code>ADMIN_PASSWORD</code>，至少 10 字元）</label>
       <input id="password" name="password" type="password" required autofocus placeholder="輸入管理員密碼" />
       <button type="submit">進入管理後台</button>
     </form>
@@ -154,7 +156,7 @@ def create_admin_router(
     def admin_dashboard(request: Request) -> HTMLResponse:
         if not is_admin(request):
             return RedirectResponse(url="/admin/login", status_code=302)  # type: ignore[return-value]
-        return HTMLResponse(_ADMIN_DASHBOARD_HTML)
+        return HTMLResponse(_ADMIN_DASHBOARD_HTML.replace("__OPTIONS__", MODE_OPTIONS).replace("__MODES__", json.dumps(MODES)))
 
     # ---------- Admin JSON APIs ----------
     @router.get("/api/overview", dependencies=[Depends(require_admin)])
@@ -166,19 +168,10 @@ def create_admin_router(
 
         total_turns = int(db.scalar(select(func.count(MessageTurn.id))) or 0)
 
-        # Count turns per group & targets per group
-        turn_stats_rows = db.execute(
-            select(
-                MessageTurn.group_id,
-                MessageTurn.target_name,
-                func.count(MessageTurn.id),
-            ).group_by(MessageTurn.group_id, MessageTurn.target_name)
-        ).all()
-        group_targets: dict[str, list[dict[str, Any]]] = {}
-        group_turn_counts: dict[str, int] = {}
-        for gid, tname, cnt in turn_stats_rows:
-            group_targets.setdefault(gid, []).append({"name": tname, "turns": int(cnt)})
-            group_turn_counts[gid] = group_turn_counts.get(gid, 0) + int(cnt)
+        # Only aggregate counts belong on the admin dashboard.
+        group_turn_counts = dict(db.execute(
+            select(MessageTurn.group_id, func.count(MessageTurn.id)).group_by(MessageTurn.group_id)
+        ).all())
 
         user_map = {u.id: u for u in users}
         group_map = {g.id: g for g in groups}
@@ -243,7 +236,6 @@ def create_admin_router(
                 if g.owner_user_id in user_map
                 else g.owner_user_id,
                 "members": members_by_group.get(g.id, []),
-                "targets": group_targets.get(g.id, []),
                 "total_turns": group_turn_counts.get(g.id, 0),
                 "created_at": g.created_at.isoformat(),
             }
@@ -269,8 +261,7 @@ def create_admin_router(
         ident = db.get(PlatformIdentity, identity_id)
         if not ident or ident.user_id != user_id:
             raise HTTPException(status_code=404, detail="找不到該平台綁定紀錄")
-        db.delete(ident)
-        db.commit()
+        auth_service.unlink_platform_identity(db, ident.platform, ident.platform_user_id)
         return {"ok": True}
 
     @router.delete("/api/users/{user_id}", dependencies=[Depends(require_admin)])
@@ -278,6 +269,7 @@ def create_admin_router(
         user = db.get(User, user_id)
         if not user:
             raise HTTPException(status_code=404, detail="找不到該使用者")
+        relay_service.leave(db, user.id)
         db.delete(user)
         db.commit()
         return {"ok": True}
@@ -289,7 +281,7 @@ def create_admin_router(
             raise HTTPException(status_code=404, detail="找不到指定的建立者帳號")
         try:
             group = group_service.create_group(
-                db, owner, name=payload.name, default_mode=payload.default_mode  # type: ignore[arg-type]
+                db, owner, name=payload.name, default_mode=payload.default_mode
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -308,8 +300,8 @@ def create_admin_router(
             group.name = payload.name.strip()[:80]
         if payload.default_mode is not None:
             mode = payload.default_mode.strip().lower()
-            if mode not in ("auto", "workplace", "dating"):
-                raise HTTPException(status_code=400, detail="無效模式，僅支援 auto/workplace/dating")
+            if mode not in MODES:
+                raise HTTPException(status_code=400, detail="無效的情境模式")
             group.default_mode = mode
         db.commit()
         return {"ok": True, "id": group.id, "name": group.name, "default_mode": group.default_mode}
@@ -514,7 +506,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <header class="topbar">
       <div class="brand">
         <h1>🛠️ 講人話（talk-human）· 本機管理後台</h1>
-        <p>即時監控所有登入人員、群組分群、LINE / Slack Webhook 設定與 AI 推理引擎（持久化於 MariaDB）</p>
+        <p>即時監控所有登入人員、群組分群、LINE / Slack Webhook 設定與 AI 推理引擎（持久化於 資料庫）</p>
       </div>
       <div class="nav-actions">
         <button class="btn" id="btn-refresh">🔄 重新整理</button>
@@ -569,9 +561,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
         <form id="admin-create-group-form" class="inline-form">
           <input type="text" id="new-group-name" required placeholder="群組名稱（例如：公司群）" style="max-width:220px;" />
           <select id="new-group-mode" style="max-width:190px;">
-            <option value="workplace">workplace（職場去噪）</option>
-            <option value="dating">dating（直男救星）</option>
-            <option value="auto">auto（自動路由）</option>
+            __OPTIONS__
           </select>
           <select id="new-group-owner" style="max-width:220px;"></select>
           <button type="submit" class="btn btn-primary">＋ 建立群組</button>
@@ -589,7 +579,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
                 <th>群組名稱 / ID</th>
                 <th>預設 Skill 模式</th>
                 <th>群組成員（可移除）</th>
-                <th>對象脈絡 &amp; 輪數</th>
+                <th>對話輪數</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -603,7 +593,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <section class="section" id="tab-channels">
       <div class="panel">
         <div class="panel-head">
-          <h2>🌐 伺服器對外網址與模擬器開關</h2>
+          <h2>🌐 伺服器對外網址與模擬器狀態</h2>
         </div>
         <div class="grid2">
           <div class="field">
@@ -611,9 +601,9 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             <input type="text" id="cfg-app-base-url" placeholder="http://127.0.0.1:8000 或 https://your-domain.ngrok-free.app" />
           </div>
           <div class="field">
-            <label>本機測試模擬器（/simulator）</label>
-            <select id="cfg-enable-simulator">
-              <option value="true">啟用（本機開發測試推薦）</option>
+            <label>本機測試模擬器（由 ENABLE_SIMULATOR 設定）</label>
+            <select id="cfg-enable-simulator" disabled title="請在 .env 設定 ENABLE_SIMULATOR，僅限本機連線">
+              <option value="true">啟用（僅限本機）</option>
               <option value="false">停用（正式上線建議關閉）</option>
             </select>
           </div>
@@ -736,15 +726,15 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
           <div class="panel-head">
             <h2>🔑 修改後台管理員密碼</h2>
           </div>
-          <p class="muted">密碼會以 PBKDF2-SHA256 雜湊後寫入 MariaDB <code>system_settings</code>，覆蓋 <code>.env</code> 的初始密碼。</p>
+          <p class="muted">密碼會以 PBKDF2-SHA256 雜湊後寫入 資料庫 <code>system_settings</code>，覆蓋 <code>.env</code> 的初始密碼。</p>
           <form id="admin-pwd-form">
             <div class="field">
               <label>目前密碼</label>
               <input type="password" id="pwd-current" required />
             </div>
             <div class="field">
-              <label>新密碼（至少 6 碼）</label>
-              <input type="password" id="pwd-new" required minlength="6" />
+              <label>新密碼（至少 10 碼）</label>
+              <input type="password" id="pwd-new" required minlength="10" />
             </div>
             <button type="submit" class="btn btn-primary">更新管理員密碼</button>
           </form>
@@ -820,21 +810,16 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
         const memHtml = g.members.length
           ? g.members.map(m => `<span class="badge">${esc(m.display_name)} (@${esc(m.username)}) · ${esc(m.role)} <button title="移出群組" onclick="removeMember('${esc(g.id)}','${esc(m.user_id)}')">×</button></span>`).join('')
           : '<span class="muted">無成員</span>';
-        const targetHtml = g.targets.length
-          ? g.targets.map(t => `<span class="badge">${esc(t.name)} (${t.turns}輪)</span>`).join('')
-          : '<span class="muted">尚無對話紀錄</span>';
         return `<tr>
           <td><strong>${esc(g.name)}</strong><div><code>${esc(g.id)}</code></div></td>
           <td>
             <select onchange="changeGroupMode('${esc(g.id)}', this.value)" style="max-width:150px;">
-              <option value="auto" ${g.default_mode==='auto'?'selected':''}>auto</option>
-              <option value="workplace" ${g.default_mode==='workplace'?'selected':''}>workplace</option>
-              <option value="dating" ${g.default_mode==='dating'?'selected':''}>dating</option>
+              ${__MODES__.map(mode => `<option value="${mode}" ${g.default_mode===mode?'selected':''}>${mode}</option>`).join('')}
             </select>
           </td>
           <td>${memHtml}</td>
-          <td>${targetHtml}<div class="muted" style="margin-top:4px;">累計 ${g.total_turns} 輪</div></td>
-          <td><button class="btn btn-sm btn-danger" onclick="deleteGroup('${esc(g.id)}','${esc(g.name)}')">刪除群組</button></td>
+          <td><div class="muted" style="margin-top:4px;">累計 ${g.total_turns} 輪</div></td>
+          <td><button class="btn btn-sm btn-danger" data-name="${esc(g.name)}" onclick="deleteGroup('${esc(g.id)}', this.dataset.name)">刪除群組</button></td>
         </tr>`;
       }).join('');
     }
@@ -989,7 +974,6 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
           body:JSON.stringify({
             updates: {
               app_base_url: document.getElementById('cfg-app-base-url').value.trim(),
-              enable_simulator: document.getElementById('cfg-enable-simulator').value === 'true',
               line_channel_secret: document.getElementById('cfg-line_channel_secret').value,
               line_channel_access_token: document.getElementById('cfg-line_channel_access_token').value,
               line_login_channel_id: document.getElementById('cfg-line_login_channel_id').value.trim(),
@@ -1001,7 +985,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             }
           })
         });
-        showToast('LINE / Slack 設定已寫入 MariaDB 並即時生效！');
+        showToast('LINE / Slack 設定已寫入 資料庫 並即時生效！');
         await loadSettings();
       } catch(err){ showToast(err.message, true); }
     };
@@ -1031,7 +1015,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       box.textContent = '⏳ 正在測試推論引擎…';
       try {
         const res = await api('/admin/api/settings/test-ai', { method:'POST' });
-        box.innerHTML = `<span class="badge ok">✓ ${esc(res.model_label)} (${res.latency_ms}ms)</span><div style="margin-top:6px;color:#e2e8f0;">📌 一句話真相：${esc(res.truth)}</div>`;
+        box.innerHTML = `<span class="badge ok">✓ ${esc(res.model_label)} (${res.latency_ms}ms)</span><div style="margin-top:6px;color:#e2e8f0;">📌 字面重點：${esc(res.truth)}</div>`;
       } catch(err){
         box.innerHTML = `<span style="color:var(--err);">❌ ${esc(err.message)}</span>`;
       }

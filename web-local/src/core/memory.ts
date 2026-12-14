@@ -12,7 +12,7 @@ export class SlidingWindowMemory {
   private turns: MemoryTurn[] = [];
   private windowSize: number;
 
-  constructor(windowSize = 8) {
+  constructor(windowSize = 8, private readonly storageKey: string | null = STORAGE_KEY) {
     this.windowSize = this.clampWindowSize(windowSize);
     this.load();
   }
@@ -98,7 +98,7 @@ export class SlidingWindowMemory {
     prompt: string;
     windowTurnsUsed: number;
   } {
-    const windowTurns = this.getWindowTurns().filter((t) => t.id !== excludeTurnId);
+    const windowTurns = this.turns.filter((t) => t.id !== excludeTurnId).slice(-this.windowSize);
     const historyLines = windowTurns.map((turn, index) => {
       const label = turn.speaker === 'other' ? '對方' : '我方';
       return `${index + 1}. [${label}] ${turn.text}`;
@@ -121,16 +121,18 @@ export class SlidingWindowMemory {
   }
 
   private save(): void {
+    if (!this.storageKey) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.turns));
+      localStorage.setItem(this.storageKey, JSON.stringify(this.turns));
     } catch {
       // Ignore storage quota errors in private browsing
     }
   }
 
   private load(): void {
+    if (!this.storageKey) return;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(this.storageKey);
       if (!raw) return;
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {

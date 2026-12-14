@@ -1,4 +1,6 @@
 import './style.css';
+import './relay.css';
+import { icon, logo, mountRelay } from './ui/relay';
 import type {
   AnalysisMode,
   AnalysisOutput,
@@ -16,6 +18,7 @@ import {
 } from './core/engine';
 import {
   getAllSkills,
+  modes,
   getSchemaJsonText,
   getSkill,
   isSkillModified,
@@ -28,7 +31,6 @@ import { exportBriefingCardPng } from './ui/exportCard';
 import { escapeHtml, renderBriefingCard, renderMemoryFeed } from './ui/render';
 
 const CONFIG_STORAGE_KEY = 'talk-human:config:v1';
-const VISITED_STORAGE_KEY = 'talk-human:visited:v1';
 
 const DEFAULT_CONFIG: EngineConfig = {
   provider: 'demo',
@@ -77,7 +79,8 @@ function saveConfig(config: EngineConfig): void {
 
 // Application State
 const config = loadConfig();
-const memory = new SlidingWindowMemory(config.windowSize);
+let personalMemory = new SlidingWindowMemory(config.windowSize, 'talk-human:room:1');
+let memory = personalMemory;
 let currentMode: AnalysisMode = 'auto';
 let composerSpeaker: SpeakerRole = 'other';
 let activeOutput: AnalysisOutput | null = null;
@@ -113,25 +116,34 @@ function buildShellHtml(): string {
   return `
     <div class="app-shell">
       <header class="topbar">
-        <div class="brand">
-          <div class="brand-icon" aria-hidden="true">🗣️</div>
-          <div>
-            <h1 class="brand-title">講人話 · talk-human</h1>
-            <p class="brand-sub">職場去噪 × 直男救星 · 動態 Skill 規則庫 × 短期滑動記憶</p>
-          </div>
-        </div>
-
-        <div class="topbar-controls">
-          <div class="segmented" role="group" aria-label="情境模式切換">
-            <button type="button" class="segmented-btn active" data-mode="auto">✨ 自動路由</button>
-            <button type="button" class="segmented-btn" data-mode="workplace">💼 職場去噪</button>
-            <button type="button" class="segmented-btn" data-mode="dating">💘 直男救星</button>
-          </div>
-          <button type="button" class="btn-ghost" id="btn-open-skills">📜 Skill 規則庫</button>
-        </div>
+        <div class="brand">${logo}<h1>講人話</h1><span>talk human</span></div>
+        <nav aria-label="功能">
+          <button data-page="relay">${icon('swap')}和平傳聲筒</button>
+          <button data-page="analysis">${icon('bubble')}潛台詞翻譯</button>
+        </nav>
+        <button type="button" id="settings-open">${icon('tune')}<span id="provider-name"></span></button>
       </header>
 
-      <main class="workspace-grid">
+      <main id="relay"></main>
+      <main id="analysis" hidden>
+        <div class="topbar-controls">
+          <label>情境
+            <select id="mode">
+              <option value="auto">自動判斷</option>
+              ${modes.map(key => `<option value="${key}">${escapeHtml(getSkill(key).title)}</option>`).join('')}
+            </select>
+          </label>
+          <label>私人對話
+            <select id="thread">
+              <option value="1">對話一</option>
+              <option value="2">對話二</option>
+              <option value="3">對話三</option>
+              <option value="legacy">舊版紀錄</option>
+            </select>
+          </label>
+          <button type="button" class="btn-ghost" id="btn-open-skills">📜 Skill 規則庫</button>
+        </div>
+      <div class="workspace-grid">
         <!-- Left Column: Short-term Memory + Input -->
         <section class="panel">
           <div class="panel-header">
@@ -159,7 +171,7 @@ function buildShellHtml(): string {
             <textarea
               id="message-input"
               class="composer-textarea"
-              placeholder="貼上主管、同事或曖昧對象剛傳來的訊息…（Ctrl + Enter 送出）"
+              placeholder="貼上對方剛傳來的訊息…（Ctrl + Enter 送出）"
             ></textarea>
             <div class="composer-footer">
               <span class="composer-hint" id="composer-hint">分析時會自動帶入最近 ${config.windowSize} 輪對話，避免單句斷章取義</span>
@@ -181,10 +193,14 @@ function buildShellHtml(): string {
             </div>
           </section>
 
+        </div>
+      </div>
+      </main>
+      <dialog id="settings">
+        <form method="dialog"><button aria-label="關閉設定">關閉</button></form>
           <section class="panel">
             <div class="panel-header">
-              <h2 class="panel-title">⚙️ 統一推理引擎與視窗設定</h2>
-              <span class="pill neutral">API Key 僅存於本機瀏覽器</span>
+              <h2 class="panel-title">引擎與記憶設定</h2>
             </div>
             <div class="panel-body">
               <div class="provider-tabs" id="provider-tabs">
@@ -207,11 +223,10 @@ function buildShellHtml(): string {
               </div>
             </div>
           </section>
-        </div>
-      </main>
 
+      </dialog>
       <footer class="app-footer">
-        talk-human · Open Source (MIT) · 共用規則來源：<code>shared/skills/*.md</code> &amp; <code>shared/schema.json</code>
+        <a href="https://github.com/qpoome/talk_human" rel="noopener noreferrer" target="_blank">GitHub ↗</a> · MIT · 為了人類和平
       </footer>
     </div>
 
@@ -242,6 +257,20 @@ function buildShellHtml(): string {
 }
 
 appRoot.innerHTML = buildShellHtml();
+
+const room = document.querySelector<HTMLElement>('#relay')!;
+const analysis = document.querySelector<HTMLElement>('#analysis')!;
+const updateRelay = mountRelay(room, config);
+const settings = document.querySelector<HTMLDialogElement>('#settings')!;
+document.querySelector<HTMLButtonElement>('#settings-open')!.onclick = () => settings.showModal();
+const pages = document.querySelectorAll<HTMLButtonElement>('[data-page]');
+function showPage(page: string) {
+  pages.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.page === page)));
+  room.hidden = page !== 'relay';
+  analysis.hidden = !room.hidden;
+}
+pages.forEach(btn => btn.onclick = () => showPage(btn.dataset.page!));
+showPage(location.hash === '#analysis' ? 'analysis' : 'relay');
 
 // Element References
 const memoryFeedEl = document.querySelector<HTMLDivElement>('#memory-feed')!;
@@ -298,6 +327,7 @@ function renderStatus(status: ProgressUpdate | null, errorMessage?: string): voi
 }
 
 function syncMemoryUI(): void {
+  document.querySelector('#btn-clear-memory')!.textContent = memory === personalMemory ? '清空紀錄' : '退出範例，回到我的對話';
   const allTurns = memory.getAllTurns();
   const windowSize = memory.getWindowSize();
   const activeCount = Math.min(allTurns.length, windowSize);
@@ -328,6 +358,8 @@ function syncProviderUI(): void {
     groq: `Groq · ${config.groqModel}`,
     webllm: `WebLLM · ${config.webllmModel}`,
   };
+  updateRelay();
+  document.querySelector('#provider-name')!.textContent = config.provider === 'demo' ? '離線試玩' : config.provider;
   activeProviderPillEl.textContent = providerLabels[config.provider];
 
   if (config.provider === 'demo') {
@@ -467,6 +499,7 @@ async function runAnalysisForMessage(text: string): Promise<void> {
   const trimmed = text.trim();
   if (!trimmed || isRunning) return;
 
+  threadSelect.disabled = modeSelect.disabled = true;
   isRunning = true;
   submitBtnEl.disabled = true;
   submitBtnEl.textContent = '解析中…';
@@ -494,22 +527,30 @@ async function runAnalysisForMessage(text: string): Promise<void> {
     const msg = err instanceof Error ? err.message : String(err);
     renderStatus(null, msg);
   } finally {
+    threadSelect.disabled = modeSelect.disabled = false;
     isRunning = false;
     submitBtnEl.disabled = false;
     submitBtnEl.textContent = composerSpeaker === 'other' ? '透視潛台詞' : '加入記憶視窗';
   }
 }
 
-// Event Listeners — Mode Switcher
-document.querySelectorAll<HTMLButtonElement>('.topbar [data-mode]').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const mode = btn.dataset.mode as AnalysisMode;
-    currentMode = mode;
-    document.querySelectorAll<HTMLButtonElement>('.topbar [data-mode]').forEach((b) => {
-      b.classList.toggle('active', b.dataset.mode === mode);
-    });
-  });
-});
+const modeSelect = document.querySelector<HTMLSelectElement>('#mode')!;
+const threadSelect = document.querySelector<HTMLSelectElement>('#thread')!;
+modeSelect.onchange = () => { currentMode = modeSelect.value; };
+function restoreThread() {
+  const latest = memory.getAllTurns().reverse().find(turn => turn.analysis);
+  selectedTurnId = latest?.id ?? null;
+  activeOutput = latest?.analysis ?? null;
+  messageInputEl.value = '';
+  renderStatus(null);
+  syncMemoryUI();
+  syncBriefingUI();
+}
+threadSelect.onchange = () => {
+  const key = threadSelect.value === 'legacy' ? undefined : 'talk-human:room:' + threadSelect.value;
+  personalMemory = memory = new SlidingWindowMemory(config.windowSize, key);
+  restoreThread();
+};
 
 // Event Listeners — Speaker Role Toggle
 document.querySelectorAll<HTMLButtonElement>('[data-speaker]').forEach((btn) => {
@@ -519,7 +560,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-speaker]').forEach((btn) => 
       b.classList.toggle('active', b.dataset.speaker === composerSpeaker);
     });
     if (composerSpeaker === 'other') {
-      messageInputEl.placeholder = '貼上主管、同事或曖昧對象剛傳來的訊息…（Ctrl + Enter 送出）';
+      messageInputEl.placeholder = '貼上對方剛傳來的訊息…（Ctrl + Enter 送出）';
       submitBtnEl.textContent = '透視潛台詞';
     } else {
       messageInputEl.placeholder = '輸入你剛才回覆或說過的話，補充到短期記憶上下文中…';
@@ -536,7 +577,10 @@ document.querySelector('#preset-list')?.addEventListener('click', (e) => {
   const preset = PRESET_SCENARIOS.find((p) => p.id === chip.dataset.presetId);
   if (!preset) return;
 
+  modeSelect.value = currentMode = 'auto';
+  memory = new SlidingWindowMemory(config.windowSize, null);
   memory.replaceAll(preset.history);
+  document.querySelector<HTMLButtonElement>('[data-speaker="other"]')!.click();
   activeOutput = null;
   selectedTurnId = null;
   renderStatus(null);
@@ -580,6 +624,7 @@ messageInputEl.addEventListener('keydown', (e) => {
 memoryFeedEl.addEventListener('click', (e) => {
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
   if (!btn) return;
+  if (isRunning) return;
   const turnId = btn.dataset.turnId;
   if (!turnId) return;
 
@@ -607,7 +652,15 @@ memoryFeedEl.addEventListener('click', (e) => {
 });
 
 document.querySelector('#btn-clear-memory')?.addEventListener('click', () => {
-  memory.clear();
+  if (isRunning) return;
+  if (memory !== personalMemory) {
+    memory = personalMemory;
+    memory.setWindowSize(config.windowSize);
+    restoreThread();
+    return;
+  } else {
+    memory.clear();
+  }
   activeOutput = null;
   selectedTurnId = null;
   renderStatus(null);
@@ -713,33 +766,6 @@ resetSkillBtnEl.addEventListener('click', () => {
   syncSkillDrawer();
   drawerStatusEl.textContent = `已還原預設 ${activeDrawerTab}.md`;
 });
-
-// First-visit instant demo preload so GitHub Pages visitors see a live briefing right away
-if (memory.getTotalCount() === 0 && !localStorage.getItem(VISITED_STORAGE_KEY)) {
-  try {
-    localStorage.setItem(VISITED_STORAGE_KEY, '1');
-  } catch {
-    // Ignore storage errors
-  }
-  const firstPreset = PRESET_SCENARIOS[0];
-  if (firstPreset) {
-    memory.replaceAll(firstPreset.history);
-    const demoTurn = memory.addTurn('other', firstPreset.latestMessage, {
-      briefing: firstPreset.demoBriefing,
-      router: {
-        mode: firstPreset.modeHint,
-        confidence: 96,
-        reason: firstPreset.demoRouterReason,
-      },
-      provider: 'demo',
-      modelLabel: 'Demo 模擬引擎（免 Key 試玩）',
-      latencyMs: 12,
-      windowTurnsUsed: firstPreset.history.length,
-    });
-    selectedTurnId = demoTurn.id;
-    activeOutput = demoTurn.analysis ?? null;
-  }
-}
 
 // Initial render
 syncProviderUI();

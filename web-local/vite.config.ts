@@ -1,7 +1,20 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
-export default defineConfig({
+const extensionRoot = resolve(__dirname, '../chrome-ext');
+export default defineConfig(({mode}) => ({
+  ...(mode === 'extension' && {
+    root: extensionRoot,
+    build: {
+      rollupOptions: {
+        input: {
+          panel: resolve(extensionRoot, 'panel.html'),
+          worker: resolve(extensionRoot, 'worker.js'),
+        },
+        output: {entryFileNames: '[name].js'},
+      },
+    },
+  }),
   base: './',
   resolve: {
     alias: {
@@ -13,4 +26,4 @@ export default defineConfig({
       allow: [resolve(__dirname, '..')],
     },
   },
-});
+}));

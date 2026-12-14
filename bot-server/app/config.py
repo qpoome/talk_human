@@ -15,13 +15,13 @@ class Settings(BaseSettings):
     )
 
     app_base_url: str = Field(default="http://127.0.0.1:8000")
-    secret_key: str = Field(default="dev-only-change-in-production")
-    admin_password: str = Field(default="admin123")
-    enable_simulator: bool = Field(default=True)
+    secret_key: str = Field(default="")
+    admin_password: str = Field(default="")
+    enable_simulator: bool = Field(default=False)
 
-    # MariaDB default connection string (utf8mb4 for full CJK & emoji support)
+    # Local SQLite by default. Production deployments can use MariaDB.
     database_url: str = Field(
-        default="mysql+pymysql://root:root@127.0.0.1:3306/subtext_bot?charset=utf8mb4"
+        default="sqlite:///./talk-human.db"
     )
 
     # Sliding window size clamped to 5..10
@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     slack_bot_token: str = Field(default="")
     slack_client_id: str = Field(default="")
     slack_client_secret: str = Field(default="")
+
+    def validate_startup(self) -> None:
+        if len(self.secret_key.strip()) < 32 or self.secret_key.strip() == "change-me-to-a-long-random-secret-key":
+            raise RuntimeError("請設定獨立的 SECRET_KEY（至少 32 字元）。首次安裝可執行 python scripts/init_env.py。")
+        if len(self.admin_password.strip()) < 10:
+            raise RuntimeError("請設定 ADMIN_PASSWORD（至少 10 字元）。")
 
     @property
     def shared_dir(self) -> Path:

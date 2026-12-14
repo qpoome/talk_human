@@ -12,6 +12,7 @@ from ..core.security import (
     hash_password,
     verify_password,
 )
+from .relay_service import leave
 from ..models import LoginToken, PlatformIdentity, User, utcnow
 
 USERNAME_RE = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
@@ -100,6 +101,8 @@ def link_platform_identity(
         )
     )
     if existing:
+        if existing.user_id != user.id:
+            leave(db, existing.user_id)
         existing.user_id = user.id
         if platform_display_name:
             existing.platform_display_name = platform_display_name[:100]
@@ -129,6 +132,7 @@ def unlink_platform_identity(db: Session, platform: str, platform_user_id: str) 
     )
     if not existing:
         return False
+    leave(db, existing.user_id)
     db.delete(existing)
     db.commit()
     return True

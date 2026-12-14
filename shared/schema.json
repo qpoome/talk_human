@@ -15,16 +15,16 @@
   "properties": {
     "detected_mode": {
       "type": "string",
-      "enum": ["workplace", "dating"],
-      "description": "本次分析採用的情境模式：workplace（職場去噪）或 dating（曖昧潛台詞解碼）"
+      "pattern": "^[a-z][a-z0-9_-]{0,15}$",
+      "description": "所選情境規則的檔名（不含副檔名）"
     },
     "truth": {
       "type": "string",
-      "description": "一句話真相：剝除情緒、修飾、反話或攻擊性後的客觀真實含義（簡潔有力，建議 15~45 字）"
+      "description": "字面重點，僅描述原文可確定的內容（簡潔有力，建議 15~45 字）"
     },
     "core_intent": {
       "type": "string",
-      "description": "核心任務／真實意圖：對方真正希望你做的事，或這段訊息背後的核心潛台詞"
+      "description": "可能解讀，清楚說明推測的依據與不確定處"
     },
     "action_items": {
       "type": "array",

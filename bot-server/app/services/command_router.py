@@ -6,9 +6,12 @@ import re
 from sqlalchemy.orm import Session
 
 from ..config import Settings
+from ..core.catalog import MODES
 from ..core.engine import HybridEngine
 from ..models import Group, User
 from ..schemas import AnalysisMode, AnalysisOutput
+from .narrator import PUBLIC_COMMANDS, narrate
+from .relay_service import Delivery, handle_relay, parse_style
 from . import auth_service, group_service, memory_service
 
 
@@ -23,7 +26,7 @@ def format_briefing_reply(
     output: AnalysisOutput,
 ) -> str:
     b = output.briefing
-    mode_tag = "💼 職場去噪" if b.detected_mode == "workplace" else "💘 直男救星"
+    mode_tag = {"workplace": "💼 職場去噪", "dating": "💘 感情互動"}.get(b.detected_mode, b.detected_mode)
     lines: list[str] = [
         f"🔍 [{group.name} · 對象：{target_name}] {mode_tag}",
         f"（引擎：{output.model_label} · 參考上下文 {output.window_turns_used} 輪 · {output.latency_ms}ms）",
@@ -36,9 +39,9 @@ def format_briefing_reply(
     lines.extend(
         [
             "",
-            f"📌 一句話真相\n{b.truth}",
+            f"📌 字面重點\n{b.truth}",
             "",
-            f"🎯 核心任務／真實意圖\n{b.core_intent}",
+            f"🎯 可能解讀與下一步\n{b.core_intent}",
         ]
     )
     for idx, item in enumerate(b.action_items, start=1):
@@ -70,7 +73,7 @@ def build_help_text(is_logged_in: bool) -> str:
                 "• `/login` — 取得專屬登入／註冊連結（支援 LINE / Slack 共用帳號）",
                 "• `/bind <綁定碼>` — 使用網頁入口產生的綁定碼快速綁定",
                 "",
-                "完成登入後即可建立／加入團體，並使用 `/message {姓名} 對話內容` 進行潛台詞解析！",
+                "登入後可用 /pair invite 邀請朋友傳話，或建立團體使用 `/message {姓名} 對話內容` 進行潛台詞解析！",
             ]
         )
 
@@ -78,19 +81,29 @@ def build_help_text(is_logged_in: bool) -> str:
         [
             "🗣️ 講人話（talk-human）Bot 指令清單",
             "",
+            "【和平傳聲筒 · 限私訊】",
+            "• /pair invite → 對方輸入 /pair join 邀請碼，/pair 查看配對",
+            "• /relay [--風格] 內容 → 確認稿件後 /send 確認碼",
+            "• /cancel 取消預覽，/unpair 解除配對",
+            "• /rewrite 內容 只改寫，不傳送。風格有 neutral、polite、corporate、robot、cat",
+            "",
+            "【單句旁白 · 群組內公開，無記憶】",
+            "• /translate 降溫、/corporate 主管版、/explain 解讀、/roast 吐槽",
+            "",
             "【潛台詞解析】",
             "• `/message {姓名} 對話內容` — 在目前團體內解析該對象的訊息（自動帶入滑動視窗記憶）",
             "• `/me {姓名} 我方回覆` — 補記你回給該對象的話，讓上下文更完整",
-            "• `/targets` — 查看目前團體內所有對象與紀錄輪數",
+            "• `/targets` — 查看自己在目前團體內的對象與紀錄輪數",
             "• `/history {姓名}` — 查看該對象目前的滑動視窗紀錄",
             "• `/clear {姓名}` — 清空該對象的短期記憶",
             "",
             "【團體分群管理】",
-            "• `/group create <團體名稱> [auto|workplace|dating]` — 開新團體（例如：`/group create 公司群 workplace`）",
+            "可選模式：" + "、".join(MODES),
+            "• `/group create <團體名稱> [模式]` — 開新團體（例如：`/group create 公司群 workplace`）",
             "• `/group join <團體ID>` — 加入既有團體（例如：`/group join grp_1a2b3c4d`）",
             "• `/group use <團體ID或名稱>` — 切換目前使用中的團體",
             "• `/group list` — 列出已加入的團體與 ID",
-            "• `/group mode <auto|workplace|dating>` — 修改目前團體的預設 Skill 模式",
+            "• `/group mode <模式>` — 修改目前團體的預設 Skill 模式",
             "• `/group members` — 查看目前團體成員",
             "",
             "【帳號與跨平台綁定】",
@@ -102,11 +115,12 @@ def build_help_text(is_logged_in: bool) -> str:
 
 
 class BotCommandRouter:
-    """Platform-agnostic command handler shared by LINE, Slack, Telegram, and Simulator."""
+    """Platform-agnostic command handler shared by LINE, Slack and the simulator."""
 
-    def __init__(self, settings: Settings, engine: HybridEngine) -> None:
+    def __init__(self, settings: Settings, engine: HybridEngine, deliver: Delivery | None = None) -> None:
         self.settings = settings
         self.engine = engine
+        self.deliver = deliver
 
     def _login_prompt(self, db: Session, platform: str, platform_user_id: str) -> str:
         token = auth_service.create_bot_to_web_token(db, platform, platform_user_id)
@@ -130,7 +144,15 @@ class BotCommandRouter:
         platform_user_id: str,
         raw_text: str,
         platform_display_name: str | None = None,
+        public: bool = False,
     ) -> str:
+        if public:
+            parts = raw_text.strip().split(maxsplit=1)
+            if not parts or parts[0].lower() not in PUBLIC_COMMANDS:
+                return "私人指令請使用私訊。"
+            if not auth_service.get_user_by_platform(db, platform, platform_user_id):
+                return "請先私訊 Bot 完成登入。"
+            return await narrate(self.engine, parts[0].lower(), parts[1] if len(parts) == 2 else "")
         text = raw_text.strip()
         if not text:
             return "請輸入指令，輸入 `/help` 查看使用說明。"
@@ -141,7 +163,7 @@ class BotCommandRouter:
             user = auth_service.get_user_by_platform(db, platform, platform_user_id)
             if not user:
                 return self._login_prompt(db, platform, platform_user_id)
-            return "請使用 `/message {姓名} 對話內容` 來解析訊息，或輸入 `/help` 查看所有指令。"
+            return "想傳話請用 /relay 內容，解讀單句請用 /explain 內容。輸入 /help 查看所有指令。"
 
         cmd = first_line_match.group(1).lower()
         rest = (first_line_match.group(2) or "").strip()
@@ -177,7 +199,7 @@ class BotCommandRouter:
                 return f"❌ {exc}"
             return (
                 f"✅ 綁定成功！已將此 {platform.upper()} 身份連結至帳號 {user.display_name}（@{user.username}）。\n"
-                "現在可以輸入 `/group list` 查看團體，或 `/group create 公司群 workplace` 建立第一個團體！"
+                "用 /pair invite 配對傳話，或輸入 `/group list` 查看團體，或 `/group create 公司群 workplace` 建立第一個團體！"
             )
 
         # Gate all remaining commands behind unified login
@@ -188,6 +210,19 @@ class BotCommandRouter:
         if cmd == "/logout":
             auth_service.unlink_platform_identity(db, platform, platform_user_id)
             return f"👋 已解除此 {platform.upper()} 裝置的登入狀態。下次使用前請重新輸入 `/login`。"
+
+        if cmd in {"/pair", "/unpair", "/relay", "/send", "/cancel"}:
+            return await handle_relay(db, self.engine, user, platform, platform_user_id, cmd, rest, self.deliver)
+
+        if cmd in PUBLIC_COMMANDS:
+            return await narrate(self.engine, cmd, rest)
+
+        if cmd == "/rewrite":
+            style, content = parse_style(rest, self.engine)
+            try:
+                return await self.engine.rewrite(content, style)
+            except Exception:
+                return "改寫未完成。用法：/rewrite [--polite] 訊息（最多 1500 字）"
 
         if cmd == "/whoami":
             return self._handle_whoami(db, user)
@@ -251,11 +286,11 @@ class BotCommandRouter:
         if not parts:
             return (
                 "團體指令用法：\n"
-                "• `/group create <名稱> [auto|workplace|dating]`\n"
+                "• `/group create <名稱> [模式]`\n"
                 "• `/group join <團體ID>`\n"
                 "• `/group use <團體ID或名稱>`\n"
                 "• `/group list`\n"
-                "• `/group mode <auto|workplace|dating>`\n"
+                "• `/group mode <模式>`\n"
                 "• `/group members`"
             )
 
@@ -277,10 +312,10 @@ class BotCommandRouter:
 
         if sub == "create":
             if not args:
-                return "用法：`/group create <團體名稱> [auto|workplace|dating]`\n範例：`/group create 公司群 workplace`"
+                return "用法：`/group create <團體名稱> [模式]`\n範例：`/group create 公司群 workplace`"
             mode: AnalysisMode = "auto"
-            if len(args) >= 2 and args[-1].lower() in ("auto", "workplace", "dating"):
-                mode = args[-1].lower()  # type: ignore[assignment]
+            if len(args) >= 2 and args[-1].lower() in MODES:
+                mode = args[-1].lower()
                 name = " ".join(args[:-1])
             else:
                 name = " ".join(args)
@@ -323,7 +358,9 @@ class BotCommandRouter:
             if err or not group:
                 return err or ""
             if not args:
-                return f"目前團體「{group.name}」的預設模式為：`{group.default_mode}`。\n修改用法：`/group mode <auto|workplace|dating>`"
+                return f"目前團體「{group.name}」的預設模式為：`{group.default_mode}`。\n修改用法：`/group mode <模式>`"
+            if group.owner_user_id != user.id:
+                return "只有建立者能調整團體預設情境。"
             try:
                 updated = group_service.update_group_mode(db, group, args[0])
             except ValueError as exc:
@@ -362,7 +399,7 @@ class BotCommandRouter:
 
         window_size = self.settings.memory_window_size
         prior_turns = memory_service.get_window_turns(
-            db, group_id=group.id, target_name=target_name, window_size=window_size
+            db, user_id=user.id, group_id=group.id, target_name=target_name, window_size=window_size
         )
         context_prompt = memory_service.format_context_prompt(
             turns=prior_turns,
@@ -374,8 +411,8 @@ class BotCommandRouter:
 
         requested_mode: AnalysisMode = (
             group.default_mode
-            if group.default_mode in ("auto", "workplace", "dating")
-            else "auto"  # type: ignore[assignment]
+            if group.default_mode in MODES
+            else "auto"
         )
 
         try:
@@ -385,8 +422,8 @@ class BotCommandRouter:
                 requested_mode=requested_mode,
                 window_turns_used=len(prior_turns),
             )
-        except Exception as exc:
-            return f"❌ 推論引擎發生錯誤：{exc}"
+        except Exception:
+            return "❌ 解析未完成，請稍後再試或檢查引擎設定。"
 
         memory_service.add_turn(
             db,
@@ -411,6 +448,8 @@ class BotCommandRouter:
 
         target_name = match.group(1).strip()
         content = match.group(2).strip()
+        if len(target_name) > 64:
+            return "❌ 對象姓名過長（最多 64 字）。"
         memory_service.add_turn(
             db,
             group_id=group.id,
@@ -420,7 +459,7 @@ class BotCommandRouter:
             content=content,
         )
         turns = memory_service.get_window_turns(
-            db, group_id=group.id, target_name=target_name, window_size=self.settings.memory_window_size
+            db, user_id=user.id, group_id=group.id, target_name=target_name, window_size=self.settings.memory_window_size
         )
         return (
             f"📝 已將我方回覆存入 [{group.name} · 對象：{target_name}] 的短期記憶"
@@ -431,7 +470,7 @@ class BotCommandRouter:
         group, err = self._require_active_group(db, user)
         if err or not group:
             return err or ""
-        targets = memory_service.list_targets(db, group.id)
+        targets = memory_service.list_targets(db, group.id, user.id)
         if not targets:
             return f"團體「{group.name}」目前還沒有任何對象紀錄。\n試試：`/message 王主管 你這份簡報再想想`"
         lines = [f"📇 團體「{group.name}」[`{group.id}`] 對象清單："]
@@ -447,7 +486,7 @@ class BotCommandRouter:
         if not target_name:
             return "用法：`/history {姓名}`"
         turns = memory_service.get_window_turns(
-            db, group_id=group.id, target_name=target_name, window_size=self.settings.memory_window_size
+            db, user_id=user.id, group_id=group.id, target_name=target_name, window_size=self.settings.memory_window_size
         )
         if not turns:
             return f"團體「{group.name}」內尚無對象「{target_name}」的對話紀錄。"
@@ -466,5 +505,5 @@ class BotCommandRouter:
         target_name = rest.strip()
         if not target_name:
             return "用法：`/clear {姓名}`"
-        deleted = memory_service.clear_target(db, group.id, target_name)
+        deleted = memory_service.clear_target(db, group.id, target_name, user.id)
         return f"🧹 已清空 [{group.name} · 對象：{target_name}] 的記憶紀錄（共刪除 {deleted} 筆）。"

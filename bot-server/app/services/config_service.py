@@ -9,7 +9,7 @@ from ..config import Settings
 from ..core.security import decrypt_secret, encrypt_secret, hash_password, verify_password
 from ..models import SystemSetting, utcnow
 
-# Keys persisted in MariaDB system_settings and mirrored onto runtime Settings
+# Keys persisted in the database system_settings and mirrored onto runtime Settings
 STRING_SETTING_KEYS: dict[str, bool] = {
     # General
     "app_base_url": False,
@@ -32,7 +32,6 @@ STRING_SETTING_KEYS: dict[str, bool] = {
 }
 
 INT_SETTING_KEYS: set[str] = {"memory_window_size"}
-BOOL_SETTING_KEYS: set[str] = {"enable_simulator"}
 ADMIN_HASH_KEY = "admin_password_hash"
 
 
@@ -46,7 +45,7 @@ def mask_secret(value: str) -> str:
 
 
 def apply_db_settings_to_runtime(db: Session, settings: Settings) -> None:
-    """Hydrate runtime Settings with any overrides persisted in MariaDB."""
+    """Hydrate runtime Settings with any overrides persisted in the database."""
     rows = list(db.scalars(select(SystemSetting)).all())
     for row in rows:
         if row.key in STRING_SETTING_KEYS:
@@ -61,8 +60,6 @@ def apply_db_settings_to_runtime(db: Session, settings: Settings) -> None:
                 setattr(settings, row.key, num)
             except ValueError:
                 pass
-        elif row.key in BOOL_SETTING_KEYS:
-            setattr(settings, row.key, row.value.strip().lower() in ("1", "true", "yes", "on"))
 
 
 def verify_admin_password(db: Session, settings: Settings, password: str) -> bool:
@@ -73,8 +70,8 @@ def verify_admin_password(db: Session, settings: Settings, password: str) -> boo
 
 
 def set_admin_password(db: Session, new_password: str) -> None:
-    if len(new_password) < 6:
-        raise ValueError("管理員密碼至少需要 6 碼。")
+    if len(new_password.strip()) < 10:
+        raise ValueError("管理員密碼至少需要 10 碼。")
     hashed = hash_password(new_password)
     row = db.get(SystemSetting, ADMIN_HASH_KEY)
     if row:
@@ -113,7 +110,7 @@ def update_runtime_settings(
     clear_secrets: list[str] | None = None,
 ) -> dict[str, Any]:
     """
-    Persist updated config values to MariaDB and immediately apply them to runtime Settings.
+    Persist updated config values to the database and immediately apply them to runtime Settings.
     For secret fields, empty strings are ignored unless explicitly listed in `clear_secrets`.
     """
     clear_set = set(clear_secrets or [])
@@ -151,11 +148,6 @@ def update_runtime_settings(
             raise ValueError("滑動視窗大小必須為 5 ~ 10 的整數。") from exc
         upsert("memory_window_size", str(win), False)
         settings.memory_window_size = win
-
-    if "enable_simulator" in updates and updates["enable_simulator"] is not None:
-        flag = bool(updates["enable_simulator"])
-        upsert("enable_simulator", "true" if flag else "false", False)
-        settings.enable_simulator = flag
 
     db.commit()
     return get_admin_settings_view(settings)

@@ -1,11 +1,20 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 
-AnalysisMode = Literal["auto", "workplace", "dating"]
-ResolvedMode = Literal["workplace", "dating"]
+from .core.catalog import SKILLS
+
+
+def _known_mode(value: str) -> str:
+    if value not in SKILLS:
+        raise ValueError("未知情境")
+    return value
+
+
+ResolvedMode = Annotated[str, AfterValidator(_known_mode)]
+AnalysisMode = Literal["auto"] | ResolvedMode
 RadarLevel = Literal["low", "medium", "high"]
 
 

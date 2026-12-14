@@ -21,7 +21,9 @@ jobs:
           cache: npm
           cache-dependency-path: web-local/package-lock.json
       - run: npm ci
+      - run: npm test
       - run: npm run build
+      - run: npm run build:extension
 
   bot-server:
     name: Test bot-server (FastAPI + pytest)

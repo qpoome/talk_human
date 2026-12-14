@@ -19,6 +19,7 @@ from ..core.security import (
     verify_session_cookie,
 )
 from ..services import auth_service
+from ..services.narrator import public_text
 from ..services.command_router import BotCommandRouter
 from ..web.portal import SESSION_COOKIE
 
@@ -111,6 +112,13 @@ def create_line_router(
             if message.get("type") != "text":
                 continue
             source = event.get("source") or {}
+            public = source.get("type") != "user"
+            text = str(message.get("text") or "")
+            if public:
+                invoked = public_text(text)
+                if not invoked:
+                    continue
+                text = invoked
             line_user_id = source.get("userId")
             if not line_user_id:
                 continue
@@ -120,7 +128,8 @@ def create_line_router(
                     db=db,
                     platform="line",
                     platform_user_id=str(line_user_id),
-                    raw_text=str(message.get("text") or ""),
+                    raw_text=text,
+                    public=public,
                 )
             except Exception:
                 logger.exception("Unhandled error while processing LINE message for user %s", line_user_id)

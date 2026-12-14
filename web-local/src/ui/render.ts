@@ -1,3 +1,4 @@
+import { modes, getSkill } from '../core/skills';
 import type { AnalysisOutput, MemoryTurn } from '../types';
 
 export function escapeHtml(str: string): string {
@@ -37,9 +38,7 @@ export function renderMemoryFeed(
 
       const hasBriefing = Boolean(turn.analysis);
       const modeTag = turn.analysis
-        ? turn.analysis.briefing.detected_mode === 'workplace'
-          ? '💼 已解析'
-          : '💘 已解析'
+        ? '已解析'
         : '';
 
       return `
@@ -79,7 +78,7 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
   const { briefing, router, modelLabel, latencyMs, windowTurnsUsed } = output;
   const isDating = briefing.detected_mode === 'dating';
   const modeClass = isDating ? 'dating' : 'workplace';
-  const modeLabel = isDating ? '💘 直男救星模式 · dating.md' : '💼 職場去噪模式 · workplace.md';
+  const modeLabel = modes.includes(briefing.detected_mode) ? escapeHtml(getSkill(briefing.detected_mode).title) : '舊版紀錄';
 
   const routerBanner = router
     ? `
@@ -147,12 +146,12 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
     ${routerBanner}
 
     <div class="briefing-section">
-      <h4 class="section-heading">📌 一句話真相</h4>
+      <h4 class="section-heading">📌 字面重點</h4>
       <div class="truth-box ${modeClass}">${escapeHtml(briefing.truth)}</div>
     </div>
 
     <div class="briefing-section">
-      <h4 class="section-heading">🎯 核心任務／真實意圖</h4>
+      <h4 class="section-heading">🎯 可能解讀與下一步</h4>
       <div class="intent-box">
         <div>${escapeHtml(briefing.core_intent)}</div>
         <ul class="action-list">${actionItemsHtml}</ul>
@@ -160,8 +159,8 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
     </div>
 
     <div class="briefing-section">
-      <h4 class="section-heading">📊 情緒／訊號雷達</h4>
-      <div class="radar-grid">${radarHtml}</div>
+      <details><summary>📊 情緒／訊號雷達（娛樂參考）</summary>
+      <div class="radar-grid">${radarHtml}</div></details>
     </div>
 
     <div class="briefing-section">

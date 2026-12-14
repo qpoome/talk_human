@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "116",
+  "name": "講人話 · talk-human",
+  "description": "選取一句話，在側欄預覽改寫或解讀。可用離線模式在頁面顯示降溫版。",
+  "version": "0.2.0",
+  "permissions": ["sidePanel", "contextMenus", "activeTab", "scripting", "storage"],
+  "host_permissions": ["https://generativelanguage.googleapis.com/*", "https://api.groq.com/*"],
+  "action": {"default_title": "開啟講人話"},
+  "side_panel": {"default_path": "panel.html"},
+  "background": {"service_worker": "worker.js", "type": "module"}
+}

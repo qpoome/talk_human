@@ -1,84 +1,77 @@
-# bot-server — 講人話（talk-human）多平台 Bot（FastAPI + MariaDB）
+# 講人話 Bot · LINE / Slack
 
-支援 **LINE**、**Slack** 跨平台統一帳號登入、**團體分群（`group_id`，如公司群）** 與 **按對象 `{姓名}` 隔離的短期滑動記憶**，並直接共用根目錄 `../shared/skills/*.md` 與 `../shared/schema.json`。
+## 隔離試玩
 
-## 核心流程
+使用 Python 3.11 以上，在專案根目錄開 PowerShell。
 
-1. **強制登入／跨平台綁定**：
-   - 任何尚未綁定帳號的使用者在 LINE / Slack 輸入 `/message ...` 時，Bot 會先回傳 10 分鐘一次性登入連結（`/auth/bind/{code}`）。
-   - 使用者點擊連結後可註冊或登入統一帳號（也支援設定 LINE Login / Slack OAuth2）；同一人同時綁定 LINE 與 Slack 後，兩端共用相同團體與對話記憶。
-   - 亦支援反向流程：先在網頁 `/auth` 登入並產生 8 碼綁定碼，再於聊天室傳送 `/bind <綁定碼>`。
-2. **團體分群（Groups）**：
-   - 開新團體：`/group create 公司群 workplace`（自動產生可分享的 `grp_xxxxxxxx`）
-   - 加入既有團體：`/group join grp_xxxxxxxx`
-   - 切換目前團體：`/group use 公司群`（或填團體 ID）
-3. **按對象 `{姓名}` 解析潛台詞**：
-   - `/message {姓名} 對話內容`：自動載入該團體中 `{姓名}` 最近 `5 ~ 10` 輪的滑動記憶，套用對應 Skill 輸出統一 4 段情報簡報。
-   - `/me {姓名} 我方回覆`：把你回給對方的話存入記憶，讓下一輪解讀不斷章取義。
-
-## 本機 MariaDB 快速啟動
-
-### 1. 建立虛擬環境並安裝依賴
 ```powershell
-cd bot-server
+Set-Location bot-server
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe scripts/playground.py
 ```
 
-### 2. 設定 `.env`（連接本機 MariaDB）
+打開 [模擬器](http://127.0.0.1:8010/simulator)。用兩個分頁，平台都選 LINE，分別輸入 `U_line_alice_001`、`U_line_bob_001`。這兩個身分已建立，可直接從 `/pair invite` 開始。模擬器在送出方顯示收件結果，不推送給真人。關閉程序後移除暫存資料庫。它不載入正式 `.env`。
+
+## 自架
+
+### Docker Compose
+
+在專案根目錄執行 `docker compose up --build -d`。首次啟動會在專用資料卷產生隨機憑證與 SQLite 資料庫。只在自己的終端機讀取初始管理密碼，不要分享輸出。
+
+```sh
+docker compose exec bot grep '^ADMIN_PASSWORD=' /data/.env
+docker compose ps
+```
+
+開啟 [後台](http://127.0.0.1:8000/admin) 修改密碼、設定公開 HTTPS 網址與平台憑證。[前台](http://127.0.0.1:8000/portal) 供個人帳號管理。預設只綁定本機，公開 webhook 時使用 HTTPS 反向代理並限制管理入口。容器不會讀取主機的 `bot-server/.env`。可以透過 Compose 的 environment 傳入 `DATABASE_URL` 改用 MariaDB，請確保資料庫已建立。`docker compose down` 停機並保留資料卷。
+
+### Python
+
+沿用前面的虛擬環境，在 `bot-server` 下執行以下指令。
+
 ```powershell
-Copy-Item .env.example .env
+.\.venv\Scripts\python.exe scripts/init_env.py
+.\.venv\Scripts\python.exe scripts/init_db.py
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
 ```
-編輯 `.env` 中的 `DATABASE_URL`（填入你的本機 MariaDB 帳密）：
-```env
-DATABASE_URL=mysql+pymysql://root:你的密碼@127.0.0.1:3306/subtext_bot?charset=utf8mb4
-```
-> 預設 `AI_PROVIDER=demo`（免 API Key 即可跑完整流程）；欲啟用真實 AI，改成 `AI_PROVIDER=gemini` 或 `groq` 並填入對應 Key。
 
-### 3. 自動建立 MariaDB 資料庫與資料表
-```powershell
-python scripts/init_db.py
-```
-此腳本會自動建立 `utf8mb4` 編碼的 `subtext_bot` 資料庫與 7 張資料表：
-- `users`（跨平台統一帳號）
-- `platform_identities`（LINE / Slack 等平台身份綁定）
-- `login_tokens`（一次性登入／綁定碼）
-- `groups`（團體資訊與預設 Skill 模式）
-- `group_members`（團體成員關係）
-- `message_turns`（按 `group_id + target_name` 隔離的對話滑動視窗紀錄）
-- `system_settings`（管理後台熱設定持久化，所有密鑰欄位自動以 Fernet 加密儲存）
+- `init_env.py` 只在檔案不存在時寫入隨機的 `SECRET_KEY` 與 `ADMIN_PASSWORD`。預設為 SQLite。若改用 MariaDB，請在初始化資料庫前依照 [.env.example](.env.example) 修改 `DATABASE_URL`。
+- `ENABLE_SIMULATOR=false` 為預設。開啟時僅限回送位址連線，模擬器可以指定帳號，請勿經代理公開。建議優先使用隔離試玩。
+- 推論可選 `AI_PROVIDER=demo`、`gemini`、`groq`。雲端模式會送出要處理的文字。後台保存的設定可覆蓋環境值。
 
-### 4. 啟動 FastAPI 伺服器
-```powershell
-uvicorn app.main:app --reload --port 8000
-```
-啟動後可直接開啟：
-- **🛠️ 本機管理後台**：`http://127.0.0.1:8000/admin`（監控所有登入人與群組、管理成員、熱設定 LINE Bot / Slack / AI 模型與視窗，預設管理員密碼見 `.env` 的 `ADMIN_PASSWORD`）
-- **🌐 使用者前台**：`http://127.0.0.1:8000/portal`（登入／註冊、LINE / Slack 綁定、一鍵指定目前群組、查看群組人員與對象脈絡）
-- **🧪 本機測試模擬器**：`http://127.0.0.1:8000/simulator`
-- OpenAPI 文件：`http://127.0.0.1:8000/docs`
+### 從舊版升級
 
-## Webhook 端點（對接 LINE / Slack）
+新版啟動會拒絕舊範例金鑰、短於 32 字元的 `SECRET_KEY` 或短於 10 字元的 `ADMIN_PASSWORD`。升級前先備份資料庫和 `.env`，關閉模擬器，確認資料庫連線仍指向原位置。**不要直接覆蓋已有加密設定的金鑰**。更換金鑰會使 Cookie 失效，並使舊加密資料無法用新金鑰解開。請先保留原始平台與模型憑證，停止舊服務後再更換，並於後台重填加密設定。已在後台改過的管理密碼優先於 `.env`。
 
-| 平台 | 用途 | 端點 |
-| --- | --- | --- |
-| LINE | Messaging API Webhook | `POST /webhooks/line` |
-| LINE | LINE Login OAuth Callback | `GET /auth/oauth/line/callback` |
-| Slack | Events API Webhook | `POST /webhooks/slack/events` |
-| Slack | Slash Commands（`/message`、`/group`、`/login`…） | `POST /webhooks/slack/commands` |
-| Slack | OAuth v2 Callback | `GET /auth/oauth/slack/callback` |
+啟動時會建立 `relay_seats`。舊訊息不需搬移，依原有 `user_id` 分開查詢。同帳號的已綁定平台共用私人記憶，同團體的其他人不再看到或清除你的記錄。
 
-## 常用指令一覽
+## 接上平台
 
-- `/login`、`/bind <綁定碼>`、`/whoami`、`/logout`
-- `/group create <名稱> [auto|workplace|dating]`
-- `/group join <團體ID>`、`/group use <團體ID或名稱>`、`/group list`、`/group mode <模式>`、`/group members`
-- `/message {姓名} 對話內容`
-- `/me {姓名} 我方回覆`
-- `/targets`、`/history {姓名}`、`/clear {姓名}`、`/help`
+先在後台填入對外的 `APP_BASE_URL`。憑證均由自架者設定，請勿提交至 Git。
 
-## 執行自動化測試
-```powershell
-pytest -v
-```
+| 功能 | 端點與設定 |
+| --- | --- |
+| LINE Messaging API | `POST /webhooks/line`，需要 `LINE_CHANNEL_SECRET` 和 `LINE_CHANNEL_ACCESS_TOKEN`。回覆使用 Reply API，傳話使用 [Push API](https://developers.line.biz/en/reference/messaging-api/#send-push-message)。兩人先加 Bot 好友並私訊。 |
+| Slack | `POST /webhooks/slack/events` 訂閱 `message.im` 及 `app_mention`，`POST /webhooks/slack/commands` 接收已註冊的斜線指令。使用 `SLACK_SIGNING_SECRET` 與 `SLACK_BOT_TOKEN`，授權 `chat:write`、`im:write`、`im:history`、`app_mentions:read`，使用 Slash Commands 時再加 `commands`。傳話會[開啟私訊](https://docs.slack.dev/reference/methods/conversations.open/)再[傳送](https://docs.slack.dev/reference/methods/chat.postMessage/)。 |
+| 選用網頁登入 | `GET /auth/oauth/line/callback` 與 `GET /auth/oauth/slack/callback`，各平台另需 OAuth 設定。 |
+
+私訊 `/login` 取得 10 分鐘登入連結，或先在前台產生 8 碼綁定碼後私訊 `/bind <碼>`。用 `/whoami` 核對身分。`/logout` 解除綁定並結束配對。
+
+## 和平傳聲筒
+
+1. 在想收件的平台私訊 `/pair invite`，將一次性邀請碼私下交給對方。有效期 10 分鐘。
+2. 對方輸入 `/pair join <邀請碼>`。一個帳號限一組配對。不必建立團體。雙方先用 `/pair` 確認對象。
+3. 私訊 `/relay 內容` 或 `/relay --polite 內容`。風格可用 `neutral`、`polite`、`corporate`、`robot`、`cat`。上限 1500 字。核對稿件和收件帳號，若不合適就 `/cancel` 或重新 `/relay`。
+4. 用 `/send <確認碼>` 傳送最新預覽。確認碼限用一次，5 分鐘有效。若送達不明，請先與對方確認，系統不自動重送。
+5. 任一人可 `/unpair`，撤銷邀請、配對及雙方草稿。
+
+Bot 不將傳話寫入分析歷史。資料庫暫存加密預覽，送出、取消或解除配對時移除。過期項目在下次傳話指令時清理。平台本身仍可能保留私訊。`/rewrite [--風格] 內容` 只改寫給自己看。
+
+## 群組旁白與私人分析
+
+- **公開旁白**　LINE 群組用 `/translate 內容` 或 `@講人話 內容`，Slack 頻道先 @ Bot 再輸入指令或文字。支援 `/translate` 降溫、`/corporate` 主管風、`/explain` 單句解讀、`/roast` 離線吐槽。僅回應已呼叫的單句，不載入私人歷史。群組內發出的原話已經公開，想隱藏原話請改用雙方私訊。Slack Slash Commands 的回覆僅對呼叫者顯示。
+- **私人記憶**　`/group create 公司群 workplace`、`/group join <ID>`、`/group use <ID或名稱>`、`/group list`、`/group members`、`/group mode <情境>`。只有建立者能改預設情境，`/help` 列出可用情境。
+- **多輪解讀**　`/message 王主管 你再想想` 加入一則收到的訊息並分析。`/me 王主管 我會先確認範圍` 只記錄自己說過的話。`/targets`、`/history 王主管`、`/clear 王主管` 分別列出、查看及清除個人紀錄。資料庫保存原文與簡報，送入模型時只取最近 5～10 筆前文。
+
+測試指令為 `python -m pytest -q`。使用獨立 SQLite 與模擬傳輸，不需要真實平台憑證。

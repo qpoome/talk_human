@@ -1,11 +1,27 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import time
 
 import httpx
+
+from ..config import Settings
+from ..schemas import (
+    AnalysisMode,
+    AnalysisOutput,
+    RadarItem,
+    ResolvedMode,
+    RouterResult,
+    SubtextBriefing,
+    SuggestedReply,
+)
+from .parser import parse_briefing_result, parse_router_result
+from .skills import SkillLoader
+from .relay import RelayRules
+from .catalog import SKILLS
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +35,7 @@ TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
 GEMINI_ROUTER_SCHEMA: dict[str, object] = {
     "type": "OBJECT",
     "properties": {
-        "mode": {"type": "STRING", "enum": ["workplace", "dating"]},
+        "mode": {"type": "STRING", "enum": list(SKILLS)},
         "confidence": {"type": "INTEGER"},
         "reason": {"type": "STRING"},
     },
@@ -29,7 +45,7 @@ GEMINI_ROUTER_SCHEMA: dict[str, object] = {
 GEMINI_BRIEFING_SCHEMA: dict[str, object] = {
     "type": "OBJECT",
     "properties": {
-        "detected_mode": {"type": "STRING", "enum": ["workplace", "dating"]},
+        "detected_mode": {"type": "STRING", "enum": list(SKILLS)},
         "truth": {"type": "STRING"},
         "core_intent": {"type": "STRING"},
         "action_items": {"type": "ARRAY", "items": {"type": "STRING"}},
@@ -68,19 +84,6 @@ GEMINI_BRIEFING_SCHEMA: dict[str, object] = {
     ],
 }
 
-from ..config import Settings
-from ..schemas import (
-    AnalysisMode,
-    AnalysisOutput,
-    RadarItem,
-    ResolvedMode,
-    RouterResult,
-    SubtextBriefing,
-    SuggestedReply,
-)
-from .parser import parse_briefing_result, parse_router_result
-from .skills import SkillLoader
-
 
 class HybridEngine:
     """Unified inference engine supporting Gemini Flash, Groq, and zero-key Demo Mock mode."""
@@ -88,6 +91,26 @@ class HybridEngine:
     def __init__(self, settings: Settings, skill_loader: SkillLoader) -> None:
         self.settings = settings
         self.skills = skill_loader
+        self.relay = RelayRules(skill_loader.shared_dir)
+
+    async def rewrite(self, text: str, style: str = "neutral") -> str:
+        if style not in self.relay.styles or not 1 <= len(text.strip()) <= 1500:
+            raise ValueError("請確認風格與長度（1～1500 字）。")
+        provider = self.settings.ai_provider.strip().lower()
+        if provider == "demo":
+            result = self.relay.rewrite(text, style)
+        else:
+            prompt = self.relay.prompt + "\n風格要求：" + self.relay.styles[style]["instruction"]
+            raw, _ = await self._call_provider(
+                provider, prompt, json.dumps({"message": text}, ensure_ascii=False), schema_kind="relay"
+            )
+            data = json.loads(raw)
+            if not isinstance(data, dict) or set(data) != {"text"} or not isinstance(data["text"], str):
+                raise ValueError("無效的改寫結果。")
+            result = data["text"].strip()
+        if not 1 <= len(result) <= 1800:
+            raise ValueError("改寫結果為空或過長。")
+        return result
 
     async def analyze(
         self,
@@ -99,14 +122,15 @@ class HybridEngine:
         start = time.perf_counter()
         provider = self.settings.ai_provider.strip().lower()
 
-        if provider == "demo" or (
+        boundary = re.search(self.skills.demo["boundary"], latest_message, re.IGNORECASE)
+        if boundary or provider == "demo" or (
             provider == "gemini" and not self.settings.gemini_api_key.strip()
         ) or (
             provider == "groq" and not self.settings.groq_api_key.strip()
         ):
             router_res: RouterResult | None = None
             if requested_mode == "auto":
-                router_res = self._heuristic_route(context_prompt)
+                router_res = self._heuristic_route(latest_message, context_prompt)
                 resolved_mode: ResolvedMode = router_res.mode
             else:
                 resolved_mode = requested_mode
@@ -117,7 +141,7 @@ class HybridEngine:
                 briefing=briefing,
                 router=router_res,
                 provider="demo",
-                model_label="Demo 模擬引擎（未設定 API Key）",
+                model_label="界線提醒（本機規則）" if boundary else "Demo 模擬引擎",
                 latency_ms=elapsed_ms,
                 window_turns_used=window_turns_used,
             )
@@ -188,6 +212,8 @@ class HybridEngine:
                 "maxOutputTokens": 8192,
                 "responseMimeType": "application/json",
                 "responseSchema": (
+                    {"type": "OBJECT", "properties": {"text": {"type": "STRING"}}, "required": ["text"]}
+                    if schema_kind == "relay" else
                     GEMINI_ROUTER_SCHEMA if schema_kind == "router" else GEMINI_BRIEFING_SCHEMA
                 ),
             },
@@ -294,87 +320,37 @@ class HybridEngine:
             raise ValueError("Groq API 未回傳內容。")
         return str(text)
 
-    @staticmethod
-    def _heuristic_route(text: str) -> RouterResult:
-        dating_kw = [
-            "約會", "週末", "想你", "喜歡", "曖昧", "拉麵", "吃飯", "不用管我",
-            "沒關係", "陪你", "電影", "早安", "晚安", "約嗎", "生氣", "哄",
-        ]
-        workplace_kw = [
-            "主管", "老闆", "客戶", "開會", "簡報", "專案", "報表", "進度",
-            "加班", "KPI", "交付", "同事", "PM", "急件", "需求", "上線",
-        ]
-        d_hits = sum(1 for kw in dating_kw if kw in text)
-        w_hits = sum(1 for kw in workplace_kw if kw in text)
-        if d_hits > w_hits:
-            return RouterResult(
-                mode="dating",
-                confidence=min(95, 72 + d_hits * 6),
-                reason="偵測到情感互動、邀約或關係試探語境（Demo 路由）",
-            )
-        return RouterResult(
-            mode="workplace",
-            confidence=min(95, 74 + w_hits * 6),
-            reason="偵測到職場任務、協作或壓力溝通語境（Demo 路由）",
-        )
+    def _heuristic_route(self, latest: str, context: str) -> RouterResult:
+        for text in (latest, context):
+            hits = {
+                key: sum(word in text for word in words)
+                for key, words in self.skills.demo["keywords"].items() if key in SKILLS
+            }
+            mode = max(hits, key=hits.get)
+            if hits[mode]:
+                return RouterResult(mode=mode, confidence=min(90, 45 + hits[mode] * 10),
+                                    reason=f"Demo 關鍵字符合「{SKILLS[mode]}」")
+        return RouterResult(mode="general", confidence=0, reason="線索不足，按一般對話理解。")
 
-    @staticmethod
-    def _demo_briefing(message: str, mode: ResolvedMode) -> SubtextBriefing:
-        if mode == "dating":
-            defensive = bool(re.search(r"不用|沒關係|隨便|都好|算了", message))
-            return SubtextBriefing(
-                detected_mode="dating",
-                truth=(
-                    "表面說「不用／沒關係」，背後多半帶著一點期待或小小在意，希望你主動給出確認。"
-                    if defensive
-                    else "對方願意主動拋出話題與細節，正在觀察你的接球意願與互動溫度。"
-                ),
-                core_intent="重點不在字面結論，而在確認你的態度並延續互動節奏。",
-                action_items=[
-                    "先正面接住對方提到的情緒或線索，避免只回「好喔」「嗯嗯」。",
-                    "順勢拋出一個輕鬆具體的下一步邀約或提問。",
-                ],
-                radar=[
-                    RadarItem(
-                        label="曖昧丟球率",
-                        score=68 if defensive else 84,
-                        level="medium" if defensive else "high",
-                        note="Demo 模擬估算",
-                    ),
-                    RadarItem(
-                        label="反話／試探指數",
-                        score=86 if defensive else 42,
-                        level="high" if defensive else "medium",
-                        note="偵測到退讓型字眼" if defensive else "偏向自然分享",
-                    ),
-                    RadarItem(
-                        label="好感訊號強度",
-                        score=78,
-                        level="high",
-                        note="願意主動展開對話",
-                    ),
-                ],
-                suggested_replies=[
-                    SuggestedReply(
-                        style="幽默接球版",
-                        text="聽起來背後還有下半集故事喔？剛好我今天有空，快跟我說說～",
-                    ),
-                    SuggestedReply(
-                        style="直球升溫版",
-                        text="哪有打擾，我其實一直在等你的訊息！這週末我們直接約出來邊吃邊聊吧？",
-                    ),
-                    SuggestedReply(
-                        style="穩重留白版",
-                        text="我有認真看你說的，別給自己太大壓力，有空或想聊的時候隨時找我。",
-                    ),
-                ],
-            )
+    def _demo_briefing(self, message: str, mode: ResolvedMode) -> SubtextBriefing:
+        if re.search(self.skills.demo["boundary"], message, re.IGNORECASE):
+            return SubtextBriefing(detected_mode=mode, **self.skills.demo["refusal"])
+        for case in self.skills.demo["cases"]:
+            if re.search(case["pattern"], message):
+                base = self.skills.demo["uncertain"]
+                return SubtextBriefing(
+                    detected_mode=mode, truth=case["truth"], core_intent=case["intent"],
+                    radar=base["radar"], action_items=["依自己的意願決定要不要回應。"],
+                    suggested_replies=[{"style": "自然確認", "text": case["reply"]}, base["suggested_replies"][0]],
+                )
+        if mode != "workplace" or not any(w in message for w in self.skills.demo["keywords"]["workplace"]):
+            return SubtextBriefing(detected_mode=mode, **self.skills.demo["uncertain"])
 
         urgent = bool(re.search(r"急|明天|馬上|盡快|老闆|意外|再想想", message))
         return SubtextBriefing(
             detected_mode="workplace",
-            truth="扣除對方的焦慮與施壓修飾後，核心訴求只是確認具體交付內容與截止時程。",
-            core_intent="對方可能正承受上游壓力或缺乏明確規格，把模糊要求轉為書面條列就能快速降溫止損。",
+            truth="訊息涉及工作事項，請以原文的要求和時間為準。",
+            core_intent="可以確認具體需求和期限，目前無法判定責任歸屬。",
             action_items=[
                 "先請對方明確列出修改重點或目標範圍，避免盲改做白工。",
                 "用書面同步可行時程與優先順序，留存溝通紀錄。",

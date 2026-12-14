@@ -1,6 +1,4 @@
-import routerSkillMd from '@shared/skills/router.md?raw';
-import workplaceSkillMd from '@shared/skills/workplace.md?raw';
-import datingSkillMd from '@shared/skills/dating.md?raw';
+import interpretTask from '@shared/tasks/interpret.md?raw';
 import outputSchema from '@shared/schema.json';
 import type { ResolvedMode } from '../types';
 
@@ -13,26 +11,22 @@ export interface SkillDefinition {
   content: string;
 }
 
-const DEFAULT_SKILLS: Record<SkillKey, SkillDefinition> = {
-  router: {
-    key: 'router',
-    filename: 'shared/skills/router.md',
-    title: '自動情境路由 (Router)',
-    content: routerSkillMd.trim(),
-  },
-  workplace: {
-    key: 'workplace',
-    filename: 'shared/skills/workplace.md',
-    title: '職場去噪模式 (Workplace Denoise)',
-    content: workplaceSkillMd.trim(),
-  },
-  dating: {
-    key: 'dating',
-    filename: 'shared/skills/dating.md',
-    title: '直男救星模式 (Dating Subtext)',
-    content: datingSkillMd.trim(),
-  },
-};
+const files = import.meta.glob<string>('../../../shared/skills/*.md', {
+  query: '?raw', eager: true, import: 'default',
+});
+const DEFAULT_SKILLS: Record<string, SkillDefinition> = Object.create(null);
+for (const [path, markdown] of Object.entries(files)) {
+  const key = path.split('/').pop()!.slice(0, -3);
+  if (!/^[a-z][a-z0-9_-]{0,15}$/.test(key) || ['schema', 'auto', 'constructor'].includes(key)) {
+    throw new Error('無效的規則檔名：' + key);
+  }
+  const content = markdown.trim();
+  DEFAULT_SKILLS[key] = {
+    key, filename: `shared/skills/${key}.md`,
+    title: content.split('\n')[0].replace(/^#+\s*/, '').trim(), content,
+  };
+}
+export const modes = Object.keys(DEFAULT_SKILLS).filter(key => key !== 'router');
 
 const customOverrides: Partial<Record<SkillKey, string>> = {};
 
@@ -45,7 +39,7 @@ export function getSkill(key: SkillKey): SkillDefinition {
 }
 
 export function getAllSkills(): SkillDefinition[] {
-  return [getSkill('router'), getSkill('workplace'), getSkill('dating')];
+  return ['router', ...modes].map(getSkill);
 }
 
 export function setSkillOverride(key: SkillKey, markdown: string): void {
@@ -66,12 +60,16 @@ export function isSkillModified(key: SkillKey): boolean {
 }
 
 export function getSchemaJsonText(): string {
-  return JSON.stringify(outputSchema, null, 2);
+  const properties = outputSchema.properties;
+  return JSON.stringify({...outputSchema, properties: {
+    ...properties, detected_mode: {...properties.detected_mode, enum: modes},
+  }}, null, 2);
 }
 
 export function buildRouterSystemPrompt(): string {
   return [
     getSkill('router').content,
+    '所有可選情境：' + modes.map(key => key + ' ' + getSkill(key).title).join('、'),
     '',
     '## 強制輸出限制',
     '僅回傳合法 JSON，不得包含 Markdown 說明或任何額外文字。',
@@ -82,6 +80,7 @@ export function buildAnalysisSystemPrompt(mode: ResolvedMode): string {
   const skill = getSkill(mode);
   return [
     skill.content,
+    interpretTask,
     '',
     '## 統一輸出 JSON Schema（必須嚴格遵守，僅回傳純 JSON 物件）',
     '```json',

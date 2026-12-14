@@ -55,7 +55,7 @@ def main() -> None:
     engine.dispose()
     print(
         "✅ 所有資料表（users, platform_identities, login_tokens, groups, group_members, "
-        "message_turns, system_settings）已建立完成！"
+        "message_turns, relay_seats, system_settings）已建立完成！"
     )
 
 

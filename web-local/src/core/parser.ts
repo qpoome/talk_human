@@ -1,3 +1,4 @@
+import { modes } from './skills';
 import type {
   RadarItem,
   RadarLevel,
@@ -168,14 +169,12 @@ function clampScore(value: unknown): number {
 export function parseRouterResult(raw: string): RouterResult {
   const obj = extractJsonObject(raw);
   const rawMode = String(obj.mode ?? '').toLowerCase().trim();
-  const mode: ResolvedMode = rawMode === 'dating' ? 'dating' : 'workplace';
+  const mode: ResolvedMode = modes.includes(rawMode) ? rawMode : 'workplace';
   const confidence = clampScore(obj.confidence ?? 75);
   const reason =
     typeof obj.reason === 'string' && obj.reason.trim()
       ? obj.reason.trim()
-      : mode === 'dating'
-        ? '對話帶有情感試探或曖昧互動訊號'
-        : '對話涉及工作任務、責任或職場溝通脈絡';
+      : '依上下文判斷為 ' + mode;
 
   return { mode, confidence, reason };
 }
@@ -188,7 +187,7 @@ export function parseBriefingResult(
 
   const rawMode = String(obj.detected_mode ?? fallbackMode).toLowerCase().trim();
   const detected_mode: ResolvedMode =
-    rawMode === 'dating' || rawMode === 'workplace' ? rawMode : fallbackMode;
+    modes.includes(rawMode) ? rawMode : fallbackMode;
 
   const truth =
     typeof obj.truth === 'string' && obj.truth.trim()

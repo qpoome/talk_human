@@ -1,5 +1,6 @@
-export type AnalysisMode = 'auto' | 'workplace' | 'dating';
-export type ResolvedMode = 'workplace' | 'dating';
+// Loaded and checked against shared/skills at runtime.
+export type ResolvedMode = string;
+export type AnalysisMode = 'auto' | ResolvedMode;
 export type EngineProvider = 'demo' | 'gemini' | 'groq' | 'webllm';
 export type SpeakerRole = 'other' | 'me';
 export type RadarLevel = 'low' | 'medium' | 'high';

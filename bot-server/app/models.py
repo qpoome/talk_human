@@ -135,7 +135,7 @@ class GroupMember(Base):
 
 class MessageTurn(Base):
     """
-    Per-(group_id, target_name) sliding-window conversation record.
+    Per-(user_id, group_id, target_name) sliding-window conversation record.
     Stores both incoming messages (/message {姓名} ...) and user replies (/me {姓名} ...).
     """
 
@@ -162,7 +162,7 @@ class MessageTurn(Base):
 
 
 class SystemSetting(Base):
-    """Runtime-editable settings persisted in MariaDB (LINE, Slack, AI model, memory window, admin auth)."""
+    """Runtime-editable settings persisted in the database (LINE, Slack, AI model, memory window, admin auth)."""
 
     __tablename__ = "system_settings"
 
@@ -172,3 +172,20 @@ class SystemSetting(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
     )
+
+
+class RelaySeat(Base):
+    """One account may belong to a single two-person conversation at a time."""
+
+    __tablename__ = "relay_seats"
+
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    room: Mapped[str] = mapped_column(String(32), index=True)
+    platform: Mapped[str] = mapped_column(String(32))
+    address: Mapped[str] = mapped_column(String(128))
+    simulated: Mapped[bool] = mapped_column(Boolean)
+    invite: Mapped[str | None] = mapped_column(String(16), unique=True)
+    invite_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    preview: Mapped[str | None] = mapped_column(Text)
+    confirm_code: Mapped[str | None] = mapped_column(String(16))
+    confirm_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

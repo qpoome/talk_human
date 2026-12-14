@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from .catalog import SKILLS
 from ..schemas import RadarItem, RadarLevel, ResolvedMode, RouterResult, SubtextBriefing, SuggestedReply
 
 
@@ -137,10 +138,10 @@ def _derive_level(score: int) -> RadarLevel:
 def parse_router_result(raw: str) -> RouterResult:
     obj = extract_json_object(raw)
     raw_mode = str(obj.get("mode", "")).strip().lower()
-    mode: ResolvedMode = "dating" if raw_mode == "dating" else "workplace"
+    mode: ResolvedMode = raw_mode if raw_mode in SKILLS else "workplace"
     confidence = _clamp_score(obj.get("confidence", 75))
     reason = str(obj.get("reason") or "").strip() or (
-        "對話帶有情感試探或曖昧互動訊號" if mode == "dating" else "對話涉及工作任務、責任或職場溝通脈絡"
+        f"依上下文判斷為 {mode}"
     )
     return RouterResult(mode=mode, confidence=confidence, reason=reason)
 
@@ -150,7 +151,7 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
 
     raw_mode = str(obj.get("detected_mode", fallback_mode)).strip().lower()
     detected_mode: ResolvedMode = (
-        raw_mode if raw_mode in ("workplace", "dating") else fallback_mode  # type: ignore[assignment]
+        raw_mode if raw_mode in SKILLS else fallback_mode
     )
 
     truth = str(obj.get("truth") or "").strip() or "對方正在傳達隱含訴求，建議先冷靜確認核心事實。"
@@ -180,7 +181,7 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
     if not radar:
         radar.append(
             RadarItem(
-                label="情緒雜訊值" if detected_mode == "workplace" else "曖昧訊號值",
+                label="情緒雜訊值",
                 score=60,
                 level="medium",
             )

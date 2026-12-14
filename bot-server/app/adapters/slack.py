@@ -20,6 +20,7 @@ from ..core.security import (
     verify_session_cookie,
 )
 from ..services import auth_service
+from ..services.narrator import PUBLIC_COMMANDS, public_text
 from ..services.command_router import BotCommandRouter
 from ..web.portal import SESSION_COOKIE
 
@@ -47,7 +48,7 @@ def is_valid_slack_response_url(url: str) -> bool:
 
 def _is_slow_ai_command(text: str) -> bool:
     lower = text.strip().lower()
-    return lower == "/message" or lower.startswith("/message ") or lower.startswith("/msg ")
+    return bool(lower) and lower.split()[0] in PUBLIC_COMMANDS | {"/message", "/msg", "/relay", "/rewrite", "/send"}
 
 
 def verify_slack_signature(
@@ -85,7 +86,7 @@ async def send_slack_message(channel: str, text: str, bot_token: str) -> bool:
                     "Content-Type": "application/json; charset=utf-8",
                     "Authorization": f"Bearer {bot_token.strip()}",
                 },
-                json={"channel": channel, "text": text},
+                json={"channel": channel, "text": text, "mrkdwn": False, "unfurl_links": False, "unfurl_media": False},
             )
     except httpx.HTTPError as exc:
         logger.error("Failed to call Slack chat.postMessage: %s", exc)
@@ -178,6 +179,7 @@ def create_slack_router(
                     platform="slack",
                     platform_user_id=slack_user_id,
                     raw_text=raw_text,
+                    public=not channel.startswith("D"),
                 )
         except Exception:
             logger.exception("Unhandled error in async Slack event for user %s", slack_user_id)
@@ -239,6 +241,13 @@ def create_slack_router(
         if not slack_user_id or not raw_text:
             return {"ok": True}
 
+        public = not channel.startswith("D")
+        if public:
+            invoked = public_text(raw_text, mentioned=True) if event_type == "app_mention" else None
+            if not invoked:
+                return {"ok": True}
+            raw_text = invoked
+
         # Avoid Slack's 3-second Events API timeout on LLM calls when bot token is configured
         if (
             _is_slow_ai_command(raw_text)
@@ -254,6 +263,7 @@ def create_slack_router(
                 platform="slack",
                 platform_user_id=slack_user_id,
                 raw_text=raw_text,
+                public=public,
             )
         except Exception:
             logger.exception("Unhandled error while processing Slack event for user %s", slack_user_id)
@@ -295,7 +305,7 @@ def create_slack_router(
                 )
                 return {
                     "response_type": "ephemeral",
-                    "text": "⏳ 正在解析潛台詞與短期記憶上下文，請稍候幾秒…",
+                    "text": "⏳ 正在處理指令，請稍候…",
                 }
             logger.warning("Ignored untrusted Slack response_url in slash command: %s", response_url[:120])
 

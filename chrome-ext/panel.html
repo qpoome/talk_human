@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>講人話</title>
+  <link rel="stylesheet" href="./panel.css">
+</head>
+<body>
+  <header><h1>講人話</h1><span>talk human</span></header>
+  <p>在網頁選取文字後按右鍵，或直接貼上一句話。</p>
+  <form id="form">
+    <label>原話<textarea id="source" rows="5" maxlength="1500" required></textarea></label>
+    <div class="row">
+      <label>語氣<select id="style"></select></label>
+      <label>情境<select id="mode"><option value="auto">自動判斷</option></select></label>
+    </div>
+    <div class="row">
+      <button value="rewrite">幫我改寫</button>
+      <button value="explain">解讀原話</button>
+    </div>
+    <div role="status" id="status"></div>
+    <section hidden>
+      <h2 id="title"></h2>
+      <div id="result"></div>
+      <button type="button" id="copy">複製結果</button>
+    </section>
+    <label>引擎<select id="provider">
+      <option value="demo">離線試玩</option>
+      <option value="gemini">Gemini</option>
+      <option value="groq">Groq</option>
+    </select></label>
+    <label hidden id="credentials">API Key<input id="key" type="password" autocomplete="off"></label>
+    <p id="privacy">使用範例與文字規則，僅在本機運算。</p>
+  </form>
+  <script type="module" src="./panel.js"></script>
+</body>
+</html>

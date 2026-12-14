@@ -1,3 +1,4 @@
+import { modes, getSkill } from '../core/skills';
 import type { AnalysisOutput } from '../types';
 
 const FONT_FAMILY = "'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
@@ -129,10 +130,10 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = `500 13px ${FONT_FAMILY}`;
-  ctx.fillText('職場去噪 × 直男救星 · 情報簡報', pad, y + 48);
+  ctx.fillText('潛台詞翻譯 · 娛樂參考', pad, y + 48);
 
   // Mode Pill
-  const pillText = isDating ? '💘 直男救星模式' : '💼 職場去噪模式';
+  const pillText = modes.includes(briefing.detected_mode) ? getSkill(briefing.detected_mode).title : '舊版紀錄';
   ctx.font = `700 13px ${FONT_FAMILY}`;
   const pillW = ctx.measureText(pillText).width + 26;
   drawRoundedRect(ctx, width - pad - pillW, y + 6, pillW, 30, 15);
@@ -149,7 +150,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 1: Truth
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('📌 一句話真相', pad, y + 14);
+  ctx.fillText('📌 字面重點', pad, y + 14);
   y += 24;
 
   drawRoundedRect(ctx, pad, y, contentW, truthBoxH, 14);
@@ -169,7 +170,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 2: Core Intent
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('🎯 核心任務／真實意圖', pad, y + 14);
+  ctx.fillText('🎯 可能解讀與下一步', pad, y + 14);
   y += 24;
 
   drawRoundedRect(ctx, pad, y, contentW, intentBoxH, 12);
@@ -253,5 +254,34 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   const link = document.createElement('a');
   link.download = `talk-human-briefing-${briefing.detected_mode}.png`;
   link.href = canvas.toDataURL('image/png');
+  link.click();
+}
+
+export function exportComparison(raw: string, neutral: string): void {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = '30px ' + FONT_FAMILY;
+  ctx.font = font;
+  const rows = [raw, neutral].map(text => wrapText(ctx, text, 800));
+  canvas.width = 920;
+  canvas.height = 330 + (rows[0].length + rows[1].length) * 46;
+  ctx.fillStyle = '#11171e';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#76e4bd';
+  ctx.font = 'bold 32px ' + FONT_FAMILY;
+  ctx.fillText('講人話  /  和平傳聲筒', 60, 78);
+  let y = 150;
+  rows.forEach((lines, idx) => {
+    ctx.fillStyle = idx ? '#76e4bd' : '#a9b5c4';
+    ctx.font = '22px ' + FONT_FAMILY;
+    ctx.fillText(idx ? '對方收到的' : '原本想說的', 60, y);
+    ctx.fillStyle = '#f5faf9';
+    ctx.font = font;
+    lines.forEach(line => ctx.fillText(line, 60, y += 46));
+    y += 88;
+  });
+  const link = document.createElement('a');
+  link.href = canvas.toDataURL('image/png');
+  link.download = 'talk-human.png';
   link.click();
 }

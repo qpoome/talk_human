@@ -1,3 +1,4 @@
+import demo from '@shared/demo.json';
 import type {
   AnalysisMode,
   AnalysisOutput,
@@ -7,8 +8,8 @@ import type {
   SubtextBriefing,
 } from '../types';
 import type { SlidingWindowMemory } from './memory';
-import { buildAnalysisSystemPrompt, buildRouterSystemPrompt } from './skills';
-import { parseBriefingResult, parseRouterResult } from './parser';
+import { buildAnalysisSystemPrompt, buildRouterSystemPrompt, modes, getSkill } from './skills';
+import { extractJsonObject, parseBriefingResult, parseRouterResult } from './parser';
 import { PRESET_SCENARIOS } from '../data/presets';
 
 export interface ProgressUpdate {
@@ -59,12 +60,15 @@ let cachedWebLLMModelId: string | null = null;
 
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 
-type GeminiSchemaKind = 'router' | 'briefing';
+type GeminiSchemaKind = 'router' | 'briefing' | 'relay';
+const GEMINI_RELAY_SCHEMA = {
+  type: 'OBJECT', properties: { text: { type: 'STRING' } }, required: ['text'],
+};
 
 const GEMINI_ROUTER_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    mode: { type: 'STRING', enum: ['workplace', 'dating'] },
+    mode: { type: 'STRING', enum: modes },
     confidence: { type: 'INTEGER' },
     reason: { type: 'STRING' },
   },
@@ -74,7 +78,7 @@ const GEMINI_ROUTER_SCHEMA = {
 const GEMINI_BRIEFING_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    detected_mode: { type: 'STRING', enum: ['workplace', 'dating'] },
+    detected_mode: { type: 'STRING', enum: modes },
     truth: { type: 'STRING' },
     core_intent: { type: 'STRING' },
     action_items: {
@@ -174,7 +178,7 @@ async function callGemini(
             maxOutputTokens: 8192,
             responseMimeType: 'application/json',
             responseSchema:
-              schemaKind === 'router' ? GEMINI_ROUTER_SCHEMA : GEMINI_BRIEFING_SCHEMA,
+              schemaKind === 'relay' ? GEMINI_RELAY_SCHEMA : schemaKind === 'router' ? GEMINI_ROUTER_SCHEMA : GEMINI_BRIEFING_SCHEMA,
           },
         }),
       });
@@ -285,6 +289,7 @@ async function ensureWebLLMEngine(
   modelId: string,
   onProgress?: (update: ProgressUpdate) => void
 ): Promise<MLCEngineLike> {
+  if (import.meta.env.MODE === 'extension') throw new Error('側欄不支援 WebLLM。');
   if (!('gpu' in navigator)) {
     throw new Error(
       '此瀏覽器不支援 WebGPU，無法執行本地 WebLLM。請使用最新版 Chrome / Edge，或改用 Gemini Flash / Groq 免費雲端引擎。'
@@ -353,99 +358,43 @@ async function callWebLLM(
   return text;
 }
 
-function heuristicRoute(text: string): RouterResult {
-  const datingKeywords = [
-    '約會', '週末', '想你', '喜歡', '曖昧', '拉麵', '吃飯', '不用管我', '沒關係',
-    '陪你', '電影', '對象', '早安', '晚安', '出門', '約嗎', '生氣', '哄',
-  ];
-  const workplaceKeywords = [
-    '主管', '老闆', '客戶', '開會', '簡報', '專案', '報表', '進度', '加班',
-    'KPI', '交付', '信件', '同事', 'PM', '急件', '預算', '需求', '上線',
-  ];
-
-  let datingHits = 0;
-  let workplaceHits = 0;
-  for (const kw of datingKeywords) {
-    if (text.includes(kw)) datingHits += 1;
-  }
-  for (const kw of workplaceKeywords) {
-    if (text.includes(kw)) workplaceHits += 1;
-  }
-
-  if (datingHits > workplaceHits) {
-    return {
-      mode: 'dating',
-      confidence: Math.min(95, 72 + datingHits * 6),
-      reason: '偵測到情感互動、邀約或關係試探語境（Demo 規則路由）',
+function heuristicRoute(latest: string, context: string): RouterResult {
+  for (const text of [latest, context]) {
+    const [mode, hits] = Object.entries(demo.keywords)
+      .filter(([key]) => modes.includes(key))
+      .map(([key, words]) => [key, words.filter(word => text.includes(word)).length] as const)
+      .sort((a,b) => b[1] - a[1])[0];
+    if (hits) return {
+      mode, confidence: Math.min(90, 45 + hits * 10),
+      reason: 'Demo 關鍵字符合「' + getSkill(mode).title + '」',
     };
   }
-  return {
-    mode: 'workplace',
-    confidence: Math.min(95, 74 + workplaceHits * 6),
-    reason: '偵測到職場任務、協作或壓力溝通語境（Demo 規則路由）',
-  };
+  return {mode: 'general', confidence: 0, reason: '線索不足，按一般對話理解。'};
 }
 
 function buildFallbackDemoBriefing(
   message: string,
   mode: ResolvedMode
 ): SubtextBriefing {
-  if (mode === 'dating') {
-    const looksDefensive = /不用|沒關係|隨便|都好|算了/.test(message);
+  const example = new RegExp(demo.boundary, 'i').test(message) ? demo.refusal : demo.uncertain;
+  const match = demo.cases.find(item => new RegExp(item.pattern).test(message));
+  if (match && example !== demo.refusal) {
     return {
-      detected_mode: 'dating',
-      truth: looksDefensive
-        ? '表面說「沒關係／不用」，背後大概率帶著一點期待或小小在意，希望你主動確認。'
-        : '對方願意開啟互動或拋出線索，正在觀察你的接球意願與溫度。',
-      core_intent:
-        '這則訊息重點不在字面結論，而在「你想不想延續對話並給出正向回饋」。建議接住情緒再輕鬆往下聊。',
-      action_items: [
-        '先正向回應對方提到的情緒或細節，不要只回「嗯嗯」「好喔」。',
-        '保留輕鬆的對話鉤子，讓對方容易接話。',
-      ],
-      radar: [
-        {
-          label: '曖昧丟球率',
-          score: looksDefensive ? 64 : 78,
-          level: looksDefensive ? 'medium' : 'high',
-          note: 'Demo 離線試玩估算',
-        },
-        {
-          label: '反話／試探指數',
-          score: looksDefensive ? 84 : 45,
-          level: looksDefensive ? 'high' : 'medium',
-          note: looksDefensive ? '含退讓型反話關鍵字' : '語氣偏向自然分享',
-        },
-        {
-          label: '好感訊號強度',
-          score: 74,
-          level: 'high',
-          note: '願意主動投入字數互動',
-        },
-      ],
-      suggested_replies: [
-        {
-          style: '幽默接球版',
-          text: '聽起來背後還有下半集故事喔？快跟我說說，我剛好很有空聽你講～',
-        },
-        {
-          style: '直球升溫版',
-          text: '我剛剛就在想你會不會提到這個！改天我們直接約出來邊吃邊聊吧？',
-        },
-        {
-          style: '穩重留白版',
-          text: '我有認真看你說的，感覺你最近也挺辛苦的。別給自己太大壓力，有想聊的時候隨時找我。',
-        },
-      ],
-    };
+      detected_mode: mode, ...example, truth: match.truth, core_intent: match.intent,
+      action_items: ['依自己的意願決定要不要回應。'],
+      suggested_replies: [{style: '自然確認', text: match.reply}, example.suggested_replies[0]],
+    } as SubtextBriefing;
+  }
+  if (example === demo.refusal || mode !== 'workplace' || !demo.keywords.workplace.some(w => message.includes(w))) {
+    return {detected_mode: mode, ...example} as SubtextBriefing;
   }
 
   const looksUrgent = /急|明天|馬上|盡快|老闆|意外/.test(message);
   return {
     detected_mode: 'workplace',
-    truth: '扣除對方焦慮與修飾語氣後，核心只是希望你對齊下一步交付內容與時間點。',
+    truth: '訊息涉及工作事項，請以原文的要求和時間為準。',
     core_intent:
-      '對方可能正承受上游壓力或缺乏明確細節，才會用語氣施壓；把模糊要求轉成具體條列就能快速降溫。',
+      '可以確認具體需求和期限，目前無法判定責任歸屬。',
     action_items: [
       '確認實際交付物與明確截止時間，避免口頭模糊承諾。',
       '用中性書面訊息對齊範圍，必要時請對方排序優先級。',
@@ -513,6 +462,15 @@ async function runProviderCall(
   }
 }
 
+export async function generateRewrite(config: EngineConfig, prompt: string, message: string): Promise<string> {
+  const result = await runProviderCall(config, prompt, JSON.stringify({message}), 'relay');
+  const data = extractJsonObject(result.text);
+  if (Object.keys(data).length !== 1 || typeof data.text !== 'string' || !data.text.trim() || data.text.length > 1800) {
+    throw new Error('沒有取得可預覽的改寫，請再試一次。');
+  }
+  return data.text.trim();
+}
+
 export async function analyzeConversation(
   latestMessage: string,
   memory: SlidingWindowMemory,
@@ -528,7 +486,8 @@ export async function analyzeConversation(
   );
 
   // Zero-key Demo Mock Engine
-  if (config.provider === 'demo') {
+  const boundary = new RegExp(demo.boundary, 'i').test(latestMessage);
+  if (boundary || config.provider === 'demo') {
     onProgress?.({
       stage: 'analyzing',
       message: 'Demo 模式：正在模擬動態 Skill 規則與滑動視窗分析…',
@@ -551,7 +510,7 @@ export async function analyzeConversation(
           reason: matchedPreset.demoRouterReason,
         };
       } else {
-        routerResult = heuristicRoute(contextPrompt);
+        routerResult = heuristicRoute(normalized, contextPrompt);
       }
       resolvedMode = routerResult.mode;
     } else {
@@ -559,7 +518,7 @@ export async function analyzeConversation(
     }
 
     const briefing: SubtextBriefing =
-      matchedPreset && matchedPreset.modeHint === resolvedMode
+      !boundary && matchedPreset && matchedPreset.modeHint === resolvedMode
         ? matchedPreset.demoBriefing
         : buildFallbackDemoBriefing(normalized, resolvedMode);
 
@@ -567,7 +526,7 @@ export async function analyzeConversation(
       briefing,
       router: routerResult,
       provider: 'demo',
-      modelLabel: 'Demo 模擬引擎（免 Key 試玩）',
+      modelLabel: boundary ? '界線提醒（本機規則）' : 'Demo 模擬引擎（免 Key 試玩）',
       latencyMs: Math.round(performance.now() - startTime),
       windowTurnsUsed,
     };
@@ -597,10 +556,7 @@ export async function analyzeConversation(
 
   onProgress?.({
     stage: 'analyzing',
-    message:
-      resolvedMode === 'workplace'
-        ? '已載入 workplace.md，正在過濾情緒雜訊並萃取任務…'
-        : '已載入 dating.md，正在解碼潛台詞與好感訊號…',
+    message: '正在分析情境 · ' + getSkill(resolvedMode).title,
   });
 
   const rawBriefingRes = await runProviderCall(

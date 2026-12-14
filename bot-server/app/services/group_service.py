@@ -5,11 +5,12 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core.catalog import MODES
 from ..core.security import generate_group_id
 from ..models import Group, GroupMember, User
 from ..schemas import AnalysisMode
 
-VALID_MODES: set[str] = {"auto", "workplace", "dating"}
+VALID_MODES = set(MODES)
 
 
 @dataclass
@@ -35,7 +36,7 @@ def create_group(
         raise ValueError("團體名稱過長（最多 80 字）。")
     mode = default_mode.strip().lower()
     if mode not in VALID_MODES:
-        raise ValueError("預設模式只支援：auto、workplace、dating。")
+        raise ValueError("可選模式：" + "、".join(MODES))
 
     group_id = generate_group_id()
     while db.get(Group, group_id) is not None:
@@ -160,7 +161,7 @@ def list_user_groups(db: Session, user: User) -> list[GroupSummary]:
 def update_group_mode(db: Session, group: Group, mode: str) -> Group:
     clean = mode.strip().lower()
     if clean not in VALID_MODES:
-        raise ValueError("模式僅支援：auto、workplace、dating。")
+        raise ValueError("可選模式：" + "、".join(MODES))
     group.default_mode = clean
     db.commit()
     db.refresh(group)
