@@ -1,3 +1,4 @@
+import { locale, t } from '../core/i18n';
 import { modes, getSkill } from '../core/skills';
 import type { AnalysisOutput, MemoryTurn } from '../types';
 
@@ -18,8 +19,8 @@ export function renderMemoryFeed(
   if (turns.length === 0) {
     return `
       <div class="memory-empty">
-        尚無對話脈絡。<br />
-        點選上方「快速範例」立即體驗，或直接在下方貼上對方訊息開始透視。
+        ${t('empty')}<br />
+        ${t('start')}
       </div>
     `;
   }
@@ -30,29 +31,29 @@ export function renderMemoryFeed(
     .map((turn, index) => {
       const inWindow = index >= cutoffIndex;
       const isSelected = turn.id === selectedTurnId;
-      const speakerLabel = turn.speaker === 'other' ? '對方' : '我方';
-      const timeText = new Date(turn.timestamp).toLocaleTimeString('zh-TW', {
+      const speakerLabel = turn.speaker === 'other' ? t('them') : t('me');
+      const timeText = new Date(turn.timestamp).toLocaleTimeString(locale, {
         hour: '2-digit',
         minute: '2-digit',
       });
 
       const hasBriefing = Boolean(turn.analysis);
       const modeTag = turn.analysis
-        ? '已解析'
+        ? t('analyzed')
         : '';
 
       return `
         <div class="turn-row ${turn.speaker} ${inWindow ? '' : 'out-of-window'} ${isSelected ? 'selected' : ''}" data-turn-id="${escapeHtml(turn.id)}">
           <div class="turn-meta">
             <span>${speakerLabel} · ${timeText}</span>
-            ${!inWindow ? '<span>· 已移出滑動視窗</span>' : ''}
+            ${!inWindow ? `<span>· ${t('excluded')}</span>` : ''}
             <span class="turn-actions">
               ${
                 hasBriefing
                   ? `<button type="button" class="turn-link" data-action="view-briefing" data-turn-id="${escapeHtml(turn.id)}">${modeTag}</button>`
                   : ''
               }
-              <button type="button" class="turn-del" title="刪除此輪紀錄" data-action="delete-turn" data-turn-id="${escapeHtml(turn.id)}">&times;</button>
+              <button type="button" class="turn-del" title="${t('remove')}" data-action="delete-turn" data-turn-id="${escapeHtml(turn.id)}">&times;</button>
             </span>
           </div>
           <div class="turn-bubble">${escapeHtml(turn.text)}</div>
@@ -67,9 +68,9 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
     return `
       <div class="briefing-placeholder">
         <div style="font-size: 32px;">🔍</div>
-        <h3>等待輸入對話以產出情報簡報</h3>
+        <h3>${t('waiting')}</h3>
         <p>
-          貼上讓你煩躁的職場訊息或看不懂的曖昧對話，系統會結合短期記憶視窗與動態 Skill 規則庫，幫你過濾雜訊並給出高情商回覆。
+          ${t('waitingInfo')}
         </p>
       </div>
     `;
@@ -78,13 +79,13 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
   const { briefing, router, modelLabel, latencyMs, windowTurnsUsed } = output;
   const isDating = briefing.detected_mode === 'dating';
   const modeClass = isDating ? 'dating' : 'workplace';
-  const modeLabel = modes.includes(briefing.detected_mode) ? escapeHtml(getSkill(briefing.detected_mode).title) : '舊版紀錄';
+  const modeLabel = modes.includes(briefing.detected_mode) ? escapeHtml(getSkill(briefing.detected_mode).title) : t('legacy');
 
   const routerBanner = router
     ? `
       <div class="router-note">
-        <strong>Auto Router（router.md）</strong> 判定為
-        <code>${escapeHtml(router.mode)}</code>（信心度 ${router.confidence}%）：${escapeHtml(router.reason)}
+        <strong>${t('router')}</strong>
+        <code>${escapeHtml(router.mode)}</code> · ${t('confidence')} ${router.confidence}% · ${escapeHtml(router.reason)}
       </div>
     `
     : '';
@@ -118,10 +119,10 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
             <span class="reply-style">${escapeHtml(reply.style)}</span>
             <div class="reply-actions">
               <button type="button" class="btn-ghost btn-sm" data-action="copy-reply" data-reply-index="${idx}">
-                複製
+                ${t('copy')}
               </button>
-              <button type="button" class="btn-ghost btn-sm" data-action="adopt-reply" data-reply-index="${idx}" title="將此回覆記為我方已傳送，加入滑動視窗上下文">
-                存入對話記憶
+              <button type="button" class="btn-ghost btn-sm" data-action="adopt-reply" data-reply-index="${idx}" title="${t('adoptHint')}">
+                ${t('adopt')}
               </button>
             </div>
           </div>
@@ -136,22 +137,22 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
       <div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">
         <span class="pill ${modeClass}">${modeLabel}</span>
         <span class="pill neutral">${escapeHtml(modelLabel)}</span>
-        <span class="pill neutral">${latencyMs} ms · 上下文 ${windowTurnsUsed} 輪</span>
+        <span class="pill neutral">${latencyMs} ms · ${t('context')} ${windowTurnsUsed}</span>
       </div>
-      <button type="button" class="btn-ghost btn-sm" data-action="export-png" title="自動隱藏原始對話，只匯出雷達與簡報圖卡">
-        📸 匯出分享圖卡
+      <button type="button" class="btn-ghost btn-sm" data-action="export-png" title="${t('hideRaw')}">
+        📸 ${t('exportCard')}
       </button>
     </div>
 
     ${routerBanner}
 
     <div class="briefing-section">
-      <h4 class="section-heading">📌 字面重點</h4>
+      <h4 class="section-heading">📌 ${t('literal')}</h4>
       <div class="truth-box ${modeClass}">${escapeHtml(briefing.truth)}</div>
     </div>
 
     <div class="briefing-section">
-      <h4 class="section-heading">🎯 可能解讀與下一步</h4>
+      <h4 class="section-heading">🎯 ${t('interpret')}</h4>
       <div class="intent-box">
         <div>${escapeHtml(briefing.core_intent)}</div>
         <ul class="action-list">${actionItemsHtml}</ul>
@@ -159,12 +160,12 @@ export function renderBriefingCard(output: AnalysisOutput | null): string {
     </div>
 
     <div class="briefing-section">
-      <details><summary>📊 情緒／訊號雷達（娛樂參考）</summary>
+      <details><summary>📊 ${t('radar')}${t('entertainment')}</summary>
       <div class="radar-grid">${radarHtml}</div></details>
     </div>
 
     <div class="briefing-section">
-      <h4 class="section-heading">💬 高情商推薦回覆</h4>
+      <h4 class="section-heading">💬 ${t('suggestions')}</h4>
       <div class="reply-list">${repliesHtml}</div>
     </div>
   `;

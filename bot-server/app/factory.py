@@ -18,6 +18,8 @@ from .schemas import SimulateRequest, SimulateResponse
 from .services import config_service
 from .services.command_router import BotCommandRouter
 from .web.admin import create_admin_router
+from .core.i18n import ZH, resolve_locale, using_locale
+from .web.language import render_static
 from .web.portal import create_portal_router
 
 
@@ -46,10 +48,21 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="talk-human Bot Server",
-        description="講人話（talk-human）多平台 Bot（LINE / Slack 跨平台登入、團體分群、滑動視窗記憶、SQLite / MariaDB）",
+        description="Talk Human · LINE and Slack bot with cross-platform accounts, groups and conversation history",
         version="0.1.0",
         lifespan=lifespan,
     )
+
+    @app.middleware("http")
+    async def localize(request: Request, call_next):
+        selected = resolve_locale(request.query_params.get("lang", ""))
+        saved = resolve_locale(request.cookies.get("talk_human_locale", ""))
+        browser = request.headers.get("accept-language", "").split(",")[0].split(";")[0]
+        with using_locale(selected or saved or resolve_locale(browser) or ZH):
+            response = await call_next(request)
+        if selected:
+            response.set_cookie("talk_human_locale", selected, max_age=365 * 86400, samesite="lax")
+        return response
 
     # Expose internals on app.state for tests / inspection
     app.state.settings = settings
@@ -104,12 +117,12 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @app.get("/simulator", response_class=HTMLResponse, include_in_schema=False, dependencies=[Depends(require_simulator)])
     def simulator_page() -> HTMLResponse:
         return HTMLResponse(
-            """<!doctype html>
-<html lang="zh-Hant">
+            render_static("""<!doctype html>
+<html lang="[[language]]">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bot 模擬器 · LINE / Slack 測試台</title>
+  <title>Bot [[simTitle]]</title>
   <style>
     body { margin:0; background:#0b0e14; color:#f1f5f9; font-family:'Inter','Noto Sans TC',system-ui,sans-serif; padding:24px 16px; }
     .box { max-width:860px; margin:0 auto; background:#151b28; border:1px solid rgba(148,163,184,0.2); border-radius:16px; padding:20px; }
@@ -127,34 +140,39 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
   </style>
 </head>
 <body>
+  [[switcher]]
   <div class="box">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-      <h2 style="margin:0;">🧪 LINE / Slack Bot 本機測試模擬器</h2>
-      <a href="/auth">前往登入與團體入口 →</a>
+      <h2 style="margin:0;">🧪 LINE / Slack Bot [[sim]]</h2>
+      <a href="/auth">[[auth]] →</a>
     </div>
     <div class="row">
       <select id="platform">
         <option value="line">LINE</option>
         <option value="slack">Slack</option>
       </select>
-      <input id="uid" value="U_line_alice_001" placeholder="平台 User ID" style="flex:1;min-width:200px;" />
+      <input id="uid" value="U_line_alice_001" placeholder="[[platform]] User ID" style="flex:1;min-width:200px;" />
     </div>
     <div class="chips">
+      <button type="button" class="chip" data-cmd="/lang en">/lang en</button>
+      <button type="button" class="chip" data-cmd="/lang zh-TW">/lang zh-TW</button>
+      <button type="button" class="chip" data-cmd="/roast --en one last game">/roast --en</button>
+      <button type="button" class="chip" data-cmd="/roast --zh one last game">/roast --zh</button>
       <button type="button" class="chip" data-cmd="/login">/login</button>
       <button type="button" class="chip" data-cmd="/pair">/pair</button>
       <button type="button" class="chip" data-cmd="/pair invite">/pair invite</button>
-      <button type="button" class="chip" data-cmd="/relay 你每次都說隨便，講了五家你又都不要，到底要吃什麼啦！">/relay 晚餐</button>
+      <button type="button" class="chip" data-cmd="/relay [[dinner]]">/relay [[food]]</button>
       <button type="button" class="chip" data-cmd="/whoami">/whoami</button>
-      <button type="button" class="chip" data-cmd="/group create 公司群 workplace">/group create 公司群 workplace</button>
+      <button type="button" class="chip" data-cmd="/group create [[office]] workplace">/group create [[office]] workplace</button>
       <button type="button" class="chip" data-cmd="/group list">/group list</button>
-      <button type="button" class="chip" data-cmd="/message 王主管 這案子老闆很看重喔，你再想想明天怎麼交差">/message 王主管 …</button>
-      <button type="button" class="chip" data-cmd="/me 王主管 收到，請問客戶新調整的重點是哪幾項？">/me 王主管 …</button>
-      <button type="button" class="chip" data-cmd="/history 王主管">/history 王主管</button>
+      <button type="button" class="chip" data-cmd="/message [[ask]]">/message [[alex]] …</button>
+      <button type="button" class="chip" data-cmd="/me [[reply]]">/me [[alex]] …</button>
+      <button type="button" class="chip" data-cmd="/history [[alex]]">/history [[alex]]</button>
     </div>
     <div id="log"></div>
-    <textarea id="msg" placeholder="輸入指令，例如：/message 王主管 明天開會前我不想看到任何意外"></textarea>
+    <textarea id="msg" placeholder="[[placeholder]]"></textarea>
     <div style="margin-top:8px;display:flex;justify-content:flex-end;">
-      <button id="send">傳送給 Bot</button>
+      <button id="send">[[send]]</button>
     </div>
   </div>
   <script>
@@ -185,7 +203,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     document.querySelectorAll('.chip').forEach(b => b.onclick = () => { msg.value = b.dataset.cmd; msg.focus(); });
   </script>
 </body>
-</html>"""
+</html>""")
         )
 
     return app

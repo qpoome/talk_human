@@ -1,0 +1,82 @@
+{
+  "styles": {
+    "neutral": {
+      "name": "Calm",
+      "instruction": "Use plain, direct, conversational English."
+    },
+    "polite": {
+      "name": "Diplomatic",
+      "instruction": "Be courteous without softening a refusal.",
+      "suffix": " Thanks."
+    },
+    "corporate": {
+      "name": "Office",
+      "instruction": "Summarize the ask and any deadlines in plain workplace English.",
+      "prefix": "Quick note: "
+    },
+    "robot": {
+      "name": "Robot",
+      "instruction": "Use the concise tone of a system notification.",
+      "prefix": "[MESSAGE] "
+    },
+    "cat": {
+      "name": "Cat",
+      "instruction": "Use a gentle, playful cat voice while keeping boundaries clear.",
+      "suffix": " Meow."
+    }
+  },
+  "replacements": [
+    [
+      "\\b(?:can|could) you (?:just |please )?(?:for once |finally |actually )",
+      "Could you "
+    ],
+    [
+      "\\b(?:seriously|honestly|for the love of god|for crying out loud),\\s*",
+      ""
+    ],
+    [
+      "\\b(?:why the (?:hell|heck)|why on earth)\\b",
+      "Why"
+    ],
+    [
+      "\\bwhat the (?:hell|heck)\\b",
+      "What"
+    ],
+    [
+      "\\b(?:i already told you|how many times do i have to (?:tell you|ask))[,?!: ]+",
+      ""
+    ],
+    [
+      "\\b(?:you['’]?re not listening to me|you never listen)\\b",
+      "I don’t feel heard"
+    ],
+    [
+      "\\b(?:shut up|give me a (?:damn )?break)\\b",
+      "I need a moment of quiet"
+    ],
+    [
+      "\\b(?:please )?stop (?:freaking |damn |fucking )?calling me\\b",
+      "Please stop calling me"
+    ],
+    [
+      "\\b(?:freaking|damn|bloody|fucking|literally)\\s+",
+      ""
+    ],
+    [
+      "\\b(?:you need to|just) send me\\b",
+      "Please send me"
+    ],
+    [
+      "\\b(?:i need|i want) you to\\b",
+      "I’d like you to"
+    ],
+    [
+      "\\b(?:asap)\\b",
+      "as soon as possible"
+    ],
+    [
+      "\\bper my last email[, ]*",
+      "Following up on my last email, "
+    ]
+  ]
+}

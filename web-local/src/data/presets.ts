@@ -1,6 +1,8 @@
+import { locale } from '../core/i18n';
+import us from '@shared/locales/en-US/demo.json';
 import type { PresetScenario } from '../types';
 
-export const PRESET_SCENARIOS: PresetScenario[] = [
+const chinesePresets: PresetScenario[] = [
   {
     id: 'workplace-midnight-boss',
     title: '主管半夜施壓甩鍋',
@@ -195,3 +197,42 @@ export const PRESET_SCENARIOS: PresetScenario[] = [
     },
   },
 ];
+
+function example(id: string, title: string, mode: string, history: string, latestMessage: string,
+  reason: string, cue: string): PresetScenario {
+  const reading = us.cases.find(c => c.id === cue)!;
+  return {
+    id, title, badge: mode, modeHint: mode,
+    history: [{ speaker: 'me', text: history }], latestMessage,
+    demoRouterReason: reason,
+    demoBriefing: {
+      detected_mode: mode, truth: reading.truth, core_intent: reading.intent,
+      action_items: ['Check the details before deciding what to do.'],
+      radar: [
+        { label: 'Room for interpretation', score: 60, level: 'medium', note: 'Demo estimate' },
+        { label: 'Evidence of urgency', score: 20, level: 'low' },
+      ],
+      suggested_replies: [
+        {style: 'Clarify', text: reading.reply},
+        {style: 'Buy time', text: 'Let me think about that and get back to you.'},
+      ],
+    },
+  };
+}
+
+const englishPresets = [
+  example('email', 'Per my last email', 'workplace', 'Which deck are we using for the client meeting?',
+    'Per my last email, can you confirm which slides are final?',
+    'The follow-up concerns a client presentation.', 'followup'),
+  example('favor', 'The five-minute favor', 'workplace', 'I have a few minutes before my next meeting.',
+    'Quick favor. Could you take a look at all 87 slides? Should take five minutes.',
+    'A coworker is asking for help with a presentation.', 'favor'),
+  example('tacos', 'Is this a date?', 'dating', 'I keep hearing about that taco truck.',
+    'I’m going on Friday. Wanna come?', 'A one-on-one invitation can be ambiguous.', 'invite'),
+  example('fine', 'The period in “fine.”', 'friends', 'Sorry I bailed on trivia night.',
+    'It’s fine.', 'This follows a canceled plan with a friend.', 'fine'),
+];
+
+export function getPresets() {
+  return locale === 'en-US' ? englishPresets : chinesePresets;
+}

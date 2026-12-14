@@ -9,6 +9,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import current_locale, tr
+from .language import language_links
 from ..config import Settings
 from ..core.security import (
     sign_oauth_state,
@@ -29,11 +31,11 @@ def _esc(val: str | None) -> str:
 def _page_shell(title: str, body_html: str, wide: bool = False) -> HTMLResponse:
     max_w = "1140px" if wide else "760px"
     doc = f"""<!doctype html>
-<html lang="zh-Hant">
+<html lang="{current_locale()}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>{_esc(title)} · 講人話 talk-human</title>
+  <title>{_esc(title)} · {tr('web.product')}</title>
   <style>
     :root {{
       --bg: #0b0e14; --card: #151b28; --card2: #1a2234; --input: #0e131d;
@@ -106,6 +108,7 @@ def _page_shell(title: str, body_html: str, wide: bool = False) -> HTMLResponse:
   </style>
 </head>
 <body>
+  {language_links()}
   <div class="wrap">
     {body_html}
   </div>
@@ -119,15 +122,15 @@ def _build_oauth_buttons(settings: Settings, bind_code: str | None = None) -> st
     if settings.line_login_channel_id and settings.line_login_channel_secret:
         qs = urlencode({"bind_code": bind_code}) if bind_code else ""
         href = f"/auth/oauth/line?{qs}" if qs else "/auth/oauth/line"
-        buttons.append(f'<a class="btn btn-line" href="{_esc(href)}">使用 LINE Login 登入</a>')
+        buttons.append(f'<a class="btn btn-line" href="{_esc(href)}">{tr("web.line")}</a>')
     if settings.slack_client_id and settings.slack_client_secret:
         qs = urlencode({"bind_code": bind_code}) if bind_code else ""
         href = f"/auth/oauth/slack?{qs}" if qs else "/auth/oauth/slack"
-        buttons.append(f'<a class="btn btn-slack" href="{_esc(href)}">使用 Slack 登入</a>')
+        buttons.append(f'<a class="btn btn-slack" href="{_esc(href)}">{tr("web.slack")}</a>')
 
     if not buttons:
         return (
-            '<p style="font-size:12px;">💡 提示：管理員在 <code>/admin</code> 填入 LINE Login 或 Slack OAuth 憑證後，此處會自動顯示一鍵社群登入按鈕。</p>'
+            f'<p style="font-size:12px;">💡 {tr("web.enable")} <code>/admin</code> {tr("web.enableMore")}</p>'
         )
     return f'<div class="oauth-row">{"".join(buttons)}</div>'
 
@@ -160,40 +163,40 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         if not user:
             oauth_html = _build_oauth_buttons(settings)
             return _page_shell(
-                "使用者前台登入",
+                tr("web.signinTitle"),
                 f"""
                 <div class="card">
                   <div class="topbar">
                     <div>
-                      <h1>🗣️ 講人話（talk-human）· 使用者前台</h1>
-                      <p>跨平台統一帳號入口：登入後可綁定 <strong>LINE</strong>、<strong>Slack</strong>，指定群組並查看群組人員。</p>
+                      <h1>🗣️ {tr('web.portal')}</h1>
+                      <p>{tr('web.intro')} <strong>LINE</strong> / <strong>Slack</strong>{tr('web.introMore')}</p>
                     </div>
-                    <a class="btn btn-ghost btn-sm" href="/admin">🛠️ 管理後台</a>
+                    <a class="btn btn-ghost btn-sm" href="/admin">🛠️ {tr('web.admin')}</a>
                   </div>
                   {notice}
                   {oauth_html}
                 </div>
                 <div class="grid2">
                   <div class="card">
-                    <h2>登入既有帳號</h2>
+                    <h2>{tr('web.existing')}</h2>
                     <form method="post" action="/auth/login">
-                      <label>帳號 (Username)</label>
-                      <input name="username" required placeholder="例如: alex" />
-                      <label>密碼</label>
+                      <label>{tr('web.usernameLabel')}</label>
+                      <input name="username" required placeholder="{tr('web.example')}: alex" />
+                      <label>{tr('web.password')}</label>
                       <input name="password" type="password" required />
-                      <button type="submit">登入前台</button>
+                      <button type="submit">{tr('web.signIn')}</button>
                     </form>
                   </div>
                   <div class="card">
-                    <h2>註冊新帳號</h2>
+                    <h2>{tr('web.register')}</h2>
                     <form method="post" action="/auth/register">
-                      <label>帳號 (3~32 碼英數)</label>
-                      <input name="username" required placeholder="例如: alex" />
-                      <label>顯示名稱</label>
-                      <input name="display_name" required placeholder="例如: Alex" />
-                      <label>密碼 (至少 6 碼)</label>
+                      <label>{tr('web.username')} (3~32 {tr('web.characters')})</label>
+                      <input name="username" required placeholder="{tr('web.example')}: alex" />
+                      <label>{tr('web.displayName')}</label>
+                      <input name="display_name" required placeholder="{tr('web.example')}: Alex" />
+                      <label>{tr('web.password')} ({tr('web.minimum')})</label>
                       <input name="password" type="password" required minlength="6" />
-                      <button type="submit">建立帳號並登入</button>
+                      <button type="submit">{tr('web.signUp')}</button>
                     </form>
                   </div>
                 </div>
@@ -219,13 +222,15 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                 <code>{_esc(i.platform_user_id)}</code>
               </div>
               <form method="post" action="/auth/identities/{i.id}/unlink" style="margin:0;">
-                <button type="submit" class="btn btn-danger btn-sm">解除綁定</button>
+                <button type="submit" class="btn btn-danger btn-sm">{tr('web.unlink')}</button>
               </form>
             </div>
             """
             for i in identities
-        ) or '<p class="muted">尚未綁定 LINE 或 Slack。請點擊上方「產生綁定碼」，或在聊天室傳送 <code>/login</code>。</p>'
+        ) or f'<p class="muted">{tr("web.unlinked")} <code>/login</code></p>'
 
+        active_badge = f'<span class="badge ok">★ {tr("web.selected")}</span>'
+        select_label = tr("web.select")
         group_rows = "".join(
             f"""
             <div class="row {'active-group' if g.is_active else ''}">
@@ -233,31 +238,31 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <strong>{_esc(g.name)}</strong>
                   <code>{_esc(g.id)}</code>
-                  {'<span class="badge ok">★ 目前指定群組</span>' if g.is_active else ''}
+                  {active_badge if g.is_active else ''}
                 </div>
-                <div class="muted" style="margin-top:3px;">模式：{_esc(g.default_mode)} · 成員：{g.member_count} 人 · 你的角色：{_esc(g.role)}</div>
+                <div class="muted" style="margin-top:3px;">{tr('web.mode')}{_esc(g.default_mode)} · {tr('web.members')}{g.member_count} {tr('web.role')}{_esc(g.role)}</div>
               </div>
               <div class="actions">
-                <button type="button" class="btn btn-ghost btn-sm" onclick="loadGroupDetail('{_esc(g.id)}')">👥 查看人員</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="loadGroupDetail('{_esc(g.id)}')">👥 {tr('web.view')}</button>
                 {
                     ''
                     if g.is_active
-                    else f'<form method="post" action="/auth/groups/{_esc(g.id)}/select" style="margin:0;"><button type="submit" class="btn btn-sm">設為目前群組</button></form>'
+                    else f'<form method="post" action="/auth/groups/{_esc(g.id)}/select" style="margin:0;"><button type="submit" class="btn btn-sm">{select_label}</button></form>'
                 }
               </div>
             </div>
             """
             for g in groups
-        ) or '<p class="muted">尚未加入任何群組，請在下方建立（如「公司群」）或輸入群組 ID 加入。</p>'
+        ) or f'<p class="muted">{tr("web.noGroup")}</p>'
 
         code_banner = (
-            f'<div class="banner info">請於 10 分鐘內在 LINE 或 Slack 傳送給 Bot：<br /><code>/bind {_esc(bind_code_out)}</code></div>'
+            f'<div class="banner info">{tr("web.bind")}<br /><code>/bind {_esc(bind_code_out)}</code></div>'
             if bind_code_out
             else ""
         )
 
         sim_link = (
-            '<a class="btn btn-ghost btn-sm" href="/simulator">🧪 Bot 模擬器</a>'
+            f'<a class="btn btn-ghost btn-sm" href="/simulator">🧪 Bot {tr("web.simulator")}</a>'
             if settings.enable_simulator
             else ""
         )
@@ -265,22 +270,22 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         initial_gid = _esc(inspected_group.id) if inspected_group else ""
 
         return _page_shell(
-            "使用者前台",
+            tr("web.account"),
             f"""
             <div class="card">
               <div class="topbar">
                 <div>
                   <h1>👤 {_esc(user.display_name)} <span style="font-size:15px;color:var(--muted);">@{_esc(user.username)}</span></h1>
-                  <p>在這裡指定你的目前使用群組、查看群組成員，並同步管理 LINE / Slack 跨平台登入狀態。</p>
+                  <p>{tr('web.manage')}</p>
                 </div>
                 <div class="actions">
                   <form method="post" action="/auth/generate-code" style="margin:0;">
-                    <button type="submit" class="btn btn-sm">🔗 產生 LINE/Slack 綁定碼</button>
+                    <button type="submit" class="btn btn-sm">🔗 {tr('web.generate')}</button>
                   </form>
                   {sim_link}
-                  <a class="btn btn-ghost btn-sm" href="/admin">🛠️ 管理後台</a>
+                  <a class="btn btn-ghost btn-sm" href="/admin">🛠️ {tr('web.admin')}</a>
                   <form method="post" action="/auth/logout" style="margin:0;">
-                    <button type="submit" class="btn btn-danger btn-sm">登出</button>
+                    <button type="submit" class="btn btn-danger btn-sm">{tr('web.logout')}</button>
                   </form>
                 </div>
               </div>
@@ -292,42 +297,42 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
               <!-- Left Column: Group Selector + Create/Join + Platforms -->
               <div style="display:flex;flex-direction:column;gap:18px;">
                 <div class="card">
-                  <h2>🏷️ 我的群組（點擊指定目前群組）</h2>
-                  <p class="muted">在 LINE / Slack 使用 <code>/message {{姓名}} 對話內容</code> 時，會自動套用你指定的「★ 目前群組」。</p>
+                  <h2>🏷️ {tr('web.groups')}</h2>
+                  <p class="muted">{tr('web.useActive')}</p>
                   <div class="list">{group_rows}</div>
                 </div>
 
                 <div class="card">
                   <div class="grid2">
                     <form method="post" action="/auth/groups/create">
-                      <h3>＋ 開新群組</h3>
-                      <label>群組名稱</label>
-                      <input name="name" required placeholder="例如：公司群" />
-                      <label>預設 Skill 模式</label>
+                      <h3>＋ {tr('web.create')}</h3>
+                      <label>{tr('web.groupName')}</label>
+                      <input name="name" required placeholder="{tr('web.groupHint')}" />
+                      <label>{tr('web.defaultMode')}</label>
                       <select name="default_mode">
                         {MODE_OPTIONS}
                       </select>
-                      <button type="submit">建立並指定</button>
+                      <button type="submit">{tr('web.createUse')}</button>
                     </form>
                     <form method="post" action="/auth/groups/join">
-                      <h3>🔑 加入既有群組</h3>
-                      <label>輸入群組 ID</label>
-                      <input name="group_id" required placeholder="例如：grp_1a2b3c4d" />
-                      <button type="submit">加入並指定</button>
+                      <h3>🔑 {tr('web.join')}</h3>
+                      <label>{tr('web.enter')}</label>
+                      <input name="group_id" required placeholder="{tr('web.sample')}grp_1a2b3c4d" />
+                      <button type="submit">{tr('web.joinUse')}</button>
                     </form>
                   </div>
                 </div>
 
                 <div class="card">
-                  <h2>🔗 已綁定聊天平台</h2>
+                  <h2>🔗 {tr('web.platforms')}</h2>
                   <div class="list">{id_rows}</div>
                 </div>
               </div>
 
               <!-- Right Column: Selected Group Members & Targets Inspector -->
               <div class="card" id="group-detail-card">
-                <h2>👥 群組人員與我的對話對象</h2>
-                <div id="group-detail-body" class="muted">點選左側任一群組的「查看人員」，即可檢視群組成員與自己的對象紀錄。</div>
+                <h2>👥 {tr('web.people')}</h2>
+                <div id="group-detail-body" class="muted">{tr('web.see')}</div>
               </div>
             </div>
 
@@ -335,17 +340,17 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
               function esc(s){{return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}}
               async function loadGroupDetail(groupId){{
                 const body = document.getElementById('group-detail-body');
-                if(!groupId){{ body.innerHTML = '<p class="muted">請先建立或加入一個群組。</p>'; return; }}
-                body.innerHTML = '<p class="muted">⏳ 正在載入群組人員…</p>';
+                if(!groupId){{ body.innerHTML = '<p class="muted">{tr('web.first')}</p>'; return; }}
+                body.innerHTML = '<p class="muted">⏳ {tr('web.loading')}</p>';
                 try {{
                   const res = await fetch(`/auth/api/groups/${{encodeURIComponent(groupId)}}`);
-                  if(!res.ok) throw new Error('無法載入群組資料');
+                  if(!res.ok) throw new Error('{tr('web.loadFailed')}');
                   const g = await res.json();
                   const membersHtml = g.members.map(m => {{
                     const pBadges = m.platforms.length
                       ? m.platforms.map(p => `<span class="badge ${{esc(p)}}">${{esc(p.toUpperCase())}}</span>`).join(' ')
-                      : '<span class="muted">僅網頁</span>';
-                    const roleBadge = m.role === 'owner' ? '<span class="badge ok">建立者</span>' : '<span class="badge">成員</span>';
+                      : '<span class="muted">{tr('web.webOnly')}</span>';
+                    const roleBadge = m.role === 'owner' ? '<span class="badge ok">{tr('web.owner')}</span>' : '<span class="badge">{tr('web.member')}</span>';
                     return `<div class="row">
                       <div><strong>${{esc(m.display_name)}}</strong> <span class="muted">@${{esc(m.username)}}</span></div>
                       <div class="actions">${{roleBadge}} ${{pBadges}}</div>
@@ -353,20 +358,20 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                   }}).join('');
 
                   const targetsHtml = g.targets.length
-                    ? g.targets.map(t => `<div class="row"><span>📇 <strong>${{esc(t.target_name)}}</strong></span><span class="muted">累計 ${{t.turn_count}} 輪記憶</span></div>`).join('')
-                    : '<p class="muted">此群組尚無對象紀錄。回到 LINE/Slack 輸入 <code>/message 王主管 你這份簡報再想想</code> 即可開始！</p>';
+                    ? g.targets.map(t => `<div class="row"><span>📇 <strong>${{esc(t.target_name)}}</strong></span><span class="muted">{tr('web.total')} ${{t.turn_count}} {tr('web.remembered')}</span></div>`).join('')
+                    : '<p class="muted">{tr('web.noMessages')} <code>/message {tr('web.exampleMsg')}</code> {tr('web.start')}</p>';
 
                   body.innerHTML = `
                     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
                       <div>
                         <h3 style="margin:0;">${{esc(g.name)}}</h3>
-                        <div class="muted">群組 ID：<code>${{esc(g.id)}}</code> · 預設模式：<code>${{esc(g.default_mode)}}</code></div>
+                        <div class="muted">{tr('web.id')} · <code>${{esc(g.id)}}</code> · {tr('web.default')}<code>${{esc(g.default_mode)}}</code></div>
                       </div>
-                      <button type="button" class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText('${{esc(g.id)}}');this.textContent='已複製 ID ✓';">複製群組 ID</button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="navigator.clipboard.writeText('${{esc(g.id)}}');this.textContent='{tr('web.copied')} ✓';">{tr('web.copyId')}</button>
                     </div>
-                    <h3 style="font-size:14px;margin-top:14px;">群組人員（共 ${{g.members.length}} 人）</h3>
+                    <h3 style="font-size:14px;margin-top:14px;">{tr('web.memberCount')} ${{g.members.length}} {tr('web.countEnd')}</h3>
                     <div class="list">${{membersHtml}}</div>
-                    <h3 style="font-size:14px;margin-top:18px;">我的私人對象紀錄（/message {{姓名}}）</h3>
+                    <h3 style="font-size:14px;margin-top:18px;">{tr('web.mine')}{tr('web.last')}</h3>
                     <div class="list">${{targetsHtml}}</div>
                   `;
                 }} catch(err) {{
@@ -389,7 +394,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         """Protected API allowing a group member to view members & the caller's private targets."""
         user = current_user(request, db)
         if not user:
-            raise HTTPException(status_code=401, detail="請先登入")
+            raise HTTPException(status_code=401, detail=tr("web.loginFirst"))
 
         membership = db.scalar(
             select(GroupMember).where(
@@ -398,11 +403,11 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
             )
         )
         if not membership:
-            raise HTTPException(status_code=403, detail="你不是該群組的成員")
+            raise HTTPException(status_code=403, detail=tr("web.denied"))
 
         group = db.get(Group, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="找不到該群組")
+            raise HTTPException(status_code=404, detail=tr("web.missing"))
 
         members_raw = group_service.list_group_members(db, group.id)
         member_ids = [u.id for u, _ in members_raw]
@@ -453,7 +458,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         try:
             group = group_service.switch_group(db, user, group_id)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'msg': f'已指定目前群組為「{group.name}」', 'inspect': group.id})}",
+                url=f"/auth?{urlencode({'msg': tr('web.selectedGroup', group.name), 'inspect': group.id})}",
                 status_code=303,
             )
         except ValueError as exc:
@@ -473,10 +478,10 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
             platform_name = ident.platform.upper()
             auth_service.unlink_platform_identity(db, ident.platform, ident.platform_user_id)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'msg': f'已解除 {platform_name} 綁定'})}",
+                url=f"/auth?{urlencode({'msg': tr('web.unlinkedPlatform', platform_name)})}",
                 status_code=303,
             )
-        return RedirectResponse(url=f"/auth?{urlencode({'err': '找不到該綁定項目'})}", status_code=303)
+        return RedirectResponse(url=f"/auth?{urlencode({'err': tr('web.notLinked')})}", status_code=303)
 
     @router.get("/bind/{code}", response_class=HTMLResponse)
     def bind_page(
@@ -488,8 +493,8 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         token = auth_service.get_valid_token(db, code, "bot_to_web")
         if not token:
             return _page_shell(
-                "綁定連結失效",
-                '<div class="card"><div class="banner err">此綁定連結已過期或已被使用。請回到 LINE / Slack 重新輸入 <code>/login</code> 取得新連結。</div></div>',
+                tr("web.expired"),
+                f'<div class="card"><div class="banner err">{tr("web.invalidLink")} <code>/login</code> {tr("web.newLink")}</div></div>',
             )
 
         user = current_user(request, db)
@@ -498,15 +503,15 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
 
         if user:
             return _page_shell(
-                "確認綁定平台",
+                tr("web.verify"),
                 f"""
                 <div class="card">
-                  <h1>🔗 確認綁定 {_esc(platform_name)}</h1>
+                  <h1>🔗 {tr('web.confirm')} {_esc(platform_name)}</h1>
                   {notice}
-                  <p>目前網頁已登入帳號：<strong>{_esc(user.display_name)}（@{_esc(user.username)}）</strong></p>
-                  <p>將把你的 {_esc(platform_name)} ID <code>{_esc(token.platform_user_id)}</code> 連結到此帳號，之後即可在 {_esc(platform_name)} 直接使用 <code>/message {{姓名}} 對話內容</code>。</p>
+                  <p>{tr('web.current')}<strong>{_esc(user.display_name)} (@{_esc(user.username)})</strong></p>
+                  <p>{tr('web.linkSentence', _esc(platform_name), _esc(token.platform_user_id))}</p>
                   <form method="post" action="/auth/bind/{_esc(token.code)}/confirm">
-                    <button type="submit">✅ 確認綁定到此帳號</button>
+                    <button type="submit">✅ {tr('web.confirmLink')}</button>
                   </form>
                 </div>
                 """,
@@ -514,37 +519,37 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
 
         oauth_html = _build_oauth_buttons(settings, bind_code=token.code)
         return _page_shell(
-            f"登入並綁定 {platform_name}",
+            tr("web.loginPlatform", platform_name),
             f"""
             <div class="card">
-              <h1>🔗 登入以啟用 {_esc(platform_name)} Bot</h1>
-              <p>正在綁定 <strong>{_esc(platform_name)}</strong>（ID: <code>{_esc(token.platform_user_id)}</code>）。登入既有帳號即可跨平台同步團體與記憶，或註冊一個新帳號。</p>
+              <h1>🔗 {tr('web.activate')} {_esc(platform_name)} Bot</h1>
+              <p>{tr('web.linking')} <strong>{_esc(platform_name)}</strong> (ID: <code>{_esc(token.platform_user_id)}</code>){tr('web.sync')}</p>
               {notice}
               {oauth_html}
             </div>
             <div class="grid2">
               <div class="card">
-                <h2>登入既有帳號並綁定</h2>
+                <h2>{tr('web.loginToBind')}</h2>
                 <form method="post" action="/auth/login">
                   <input type="hidden" name="bind_code" value="{_esc(token.code)}" />
-                  <label>帳號</label>
+                  <label>{tr('web.username')}</label>
                   <input name="username" required />
-                  <label>密碼</label>
+                  <label>{tr('web.password')}</label>
                   <input name="password" type="password" required />
-                  <button type="submit">登入並綁定</button>
+                  <button type="submit">{tr('web.loginBind')}</button>
                 </form>
               </div>
               <div class="card">
-                <h2>註冊新帳號並綁定</h2>
+                <h2>{tr('web.registerToBind')}</h2>
                 <form method="post" action="/auth/register">
                   <input type="hidden" name="bind_code" value="{_esc(token.code)}" />
-                  <label>帳號 (3~32 碼英數)</label>
+                  <label>{tr('web.username')} (3~32 {tr('web.characters')})</label>
                   <input name="username" required />
-                  <label>顯示名稱</label>
+                  <label>{tr('web.displayName')}</label>
                   <input name="display_name" required />
-                  <label>密碼 (至少 6 碼)</label>
+                  <label>{tr('web.password')} ({tr('web.minimum')})</label>
                   <input name="password" type="password" required minlength="6" />
-                  <button type="submit">註冊並綁定</button>
+                  <button type="submit">{tr('web.registerBind')}</button>
                 </form>
               </div>
             </div>
@@ -562,17 +567,17 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         user = auth_service.authenticate_user(db, username, password)
         if not user:
             target = (
-                f"/auth/bind/{bind_code}?{urlencode({'err': '帳號或密碼錯誤'})}"
+                f"/auth/bind/{bind_code}?{urlencode({'err': tr('web.badLogin')})}"
                 if bind_code
-                else f"/auth?{urlencode({'err': '帳號或密碼錯誤'})}"
+                else f"/auth?{urlencode({'err': tr('web.badLogin')})}"
             )
             return RedirectResponse(url=target, status_code=303)
 
-        msg = "登入成功！"
+        msg = tr("web.success")
         if bind_code.strip():
             try:
                 identity = auth_service.consume_bot_to_web_token(db, bind_code, user)
-                msg = f"登入並成功綁定 {identity.platform.upper()}！現在可以回到聊天室使用 /message 指令。"
+                msg = tr("web.signedInWith", identity.platform.upper())
             except ValueError as exc:
                 return RedirectResponse(url=f"/auth?{urlencode({'err': str(exc)})}", status_code=303)
 
@@ -610,11 +615,11 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
             )
             return RedirectResponse(url=target, status_code=303)
 
-        msg = "帳號建立成功！"
+        msg = tr("web.created")
         if bind_code.strip():
             try:
                 identity = auth_service.consume_bot_to_web_token(db, bind_code, user)
-                msg = f"註冊並成功綁定 {identity.platform.upper()}！現在可以回到聊天室建立團體並使用 /message。"
+                msg = tr("web.registeredWith", identity.platform.upper())
             except ValueError as exc:
                 return RedirectResponse(url=f"/auth?{urlencode({'err': str(exc)})}", status_code=303)
 
@@ -646,7 +651,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
             identity = auth_service.consume_bot_to_web_token(db, code, user)
         except ValueError as exc:
             return RedirectResponse(url=f"/auth?{urlencode({'err': str(exc)})}", status_code=303)
-        msg = f"已成功綁定 {identity.platform.upper()}！現在可回到聊天室輸入 /group create 或 /message。"
+        msg = tr("web.linkedWith", identity.platform.upper())
         return RedirectResponse(url=f"/auth?{urlencode({'msg': msg})}", status_code=303)
 
     @router.post("/generate-code")
@@ -672,7 +677,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         try:
             group = group_service.create_group(db, user, name=name, default_mode=default_mode)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'msg': f'已建立並指定群組「{group.name}」（ID: {group.id}）', 'inspect': group.id})}",
+                url=f"/auth?{urlencode({'msg': tr('web.createdGroup', group.name, group.id), 'inspect': group.id})}",
                 status_code=303,
             )
         except ValueError as exc:
@@ -690,7 +695,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
         try:
             group, _ = group_service.join_group(db, user, group_id=group_id)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'msg': f'已加入並指定群組「{group.name}」', 'inspect': group.id})}",
+                url=f"/auth?{urlencode({'msg': tr('web.joinedGroup', group.name), 'inspect': group.id})}",
                 status_code=303,
             )
         except ValueError as exc:
@@ -698,7 +703,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
 
     @router.post("/logout")
     def web_logout() -> RedirectResponse:
-        resp = RedirectResponse(url="/auth?msg=已登出使用者前台", status_code=303)
+        resp = RedirectResponse(url="/auth?" + urlencode({"msg": tr("web.signedOut")}), status_code=303)
         resp.delete_cookie(SESSION_COOKIE)
         return resp
 

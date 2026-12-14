@@ -267,3 +267,94 @@ def test_cancelling_while_model_is_busy_discards_the_result(chats, monkeypatch):
     assert "取消" in result
     assert not db.query(RelaySeat).filter_by(address="alice").one().preview
     assert not sent
+
+
+def test_language_preferences_and_humor_are_private(chats):
+    command, sent, db, router = chats
+    assert "sixth season" in command("alice", "/roast One last game")
+    assert "English enabled" in command("alice", "/lang en")
+    assert "sixth season" in command("alice", "/roast 最後一場")
+    assert "早餐店" in command("alice", "/roast --zh one last game")
+    assert "Someday" in command("alice", "/roast 改天約")
+    assert "boundary" in command("alice", "/roast Don’t text me about dinner.")
+    assert "boundary" in command("alice", "/roast No, thanks. One more game?")
+    assert "界線" in command("bob", "/roast --zh Leave me alone. One more game.")
+    assert "Peace Relay" in command("alice", "/help")
+    assert "和平傳聲筒" in command("bob", "/help")
+    assert "direct message" in asyncio.run(router.handle_message(db, "line", "alice", "/lang zh", public=True))
+    assert "Peace Relay" in command("alice", "/help")
+    assert "尚未" in asyncio.run(router.handle_message(db, "slack", "alice", "/login"))
+    assert "invited" in command("alice", "/explain 你要一起嗎")
+    assert "scope" in command("alice", "/explain QUICK FAVOR. Check this deck?")
+    command("alice", "/lang auto")
+    assert "早餐店" in command("alice", "/roast 最後一場")
+    assert not sent
+
+
+def test_relay_language_switch_only_changes_ui(chats):
+    command, sent, _, _ = chats
+    command("alice", "/lang en-US")
+    pair(command)
+    assert "請確認是否收到訊息" in command("alice", "/rewrite 你到底有沒有在看訊息？")
+    preview = command("alice", "/relay Seriously, I won’t work Friday at 3 PM!!")
+    assert "Preview for @bob" in preview
+    assert "I won’t work Friday at 3 PM." in preview
+    code = re.search(r"/send (\w+)", preview)[0]
+    command("alice", "/lang zh-TW")
+    command("alice", "/roast --en 最後一場")
+    assert not sent
+    command("alice", code)
+    assert sent == [("slack", "bob", "I won’t work Friday at 3 PM.")]
+
+
+def test_language_on_portal_and_before_login(settings):
+    settings.enable_simulator = True
+    with TestClient(create_app(settings), client=("127.0.0.1", 8000)) as client:
+        assert 'lang="en-US"' in client.get("/auth", headers={"Accept-Language": "en-GB"}).text
+        assert "Send to bot" in client.get("/simulator?lang=en").text
+        assert "Create an account" in client.get("/auth").text
+        assert "Local admin" in client.get("/admin/login").text
+        identity = {"platform": "line", "platform_user_id": "guest"}
+
+        def send(text):
+            return client.post("/api/simulate", json={**identity, "text": text}).json()["reply"]
+
+        assert "English" in send("/lang en")
+        assert "傳送給 Bot" in client.get("/simulator?lang=zh-TW").text
+        link = re.search(r"/auth/bind/\w+\?lang=en", send("/login"))[0]
+        assert "Sign in and link" in client.get(link).text
+        response = client.post("/admin/login", data={"password": settings.admin_password})
+        assert "Talk Human · Local admin" in response.text and "[[users]]" not in response.text
+
+
+def test_catalogs_and_context_isolation(settings):
+    from app.core.i18n import EN, ZH, current_locale, using_locale
+
+    root = settings.shared_dir
+    for filename in ("ui.json", "bot.json", "web.json"):
+        zh, en = [json.loads((root / "locales" / lang / filename).read_text("utf-8")) for lang in (ZH, EN)]
+        assert zh.keys() == en.keys()
+        for key in zh:
+            pattern = r"\{(\d+)\}" if filename != "ui.json" else r"\{(\w+)\}"
+            assert set(re.findall(pattern, zh[key])) == set(re.findall(pattern, en[key])), key
+            assert en[key].strip(), key
+
+    loader = SkillLoader(root)
+    engine = HybridEngine(settings, loader)
+    assert {c["id"] for c in loader.demo["cases"]} == {c["id"] for c in loader.english_demo["cases"]}
+    for path in (root / "locales" / EN / "examples").glob("*.json"):
+        for line in json.loads(path.read_text(encoding="utf-8"))["lines"]:
+            assert engine.relay.rewrite(line["raw"], "neutral") == line["neutral"]
+    assert "same language" in engine.relay.build_prompt("Hello", "neutral")
+
+    async def read(lang):
+        with using_locale(lang):
+            await asyncio.sleep(0)
+            return loader.build_analysis_system_prompt("friends") + loader.build_router_system_prompt()
+
+    async def both():
+        return await asyncio.gather(read(EN), read(ZH))
+
+    english, chinese = asyncio.run(both())
+    assert "American English" in english and not re.search("[一-鿿]", english)
+    assert "繁體中文" in chinese and current_locale() == ZH

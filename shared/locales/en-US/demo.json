@@ -1,0 +1,137 @@
+{
+  "refusal": {
+    "truth": "They’ve asked for space or set a boundary.",
+    "core_intent": "Take the request at face value. If they asked you to stop contacting them, skip the reply.",
+    "action_items": [
+      "Stop the interaction they declined."
+    ],
+    "radar": [
+      {
+        "label": "Clarity of boundary",
+        "score": 95,
+        "level": "high",
+        "note": "Demo cue"
+      },
+      {
+        "label": "Need to speculate",
+        "score": 0,
+        "level": "low"
+      }
+    ],
+    "suggested_replies": [
+      {
+        "style": "If a reply is welcome",
+        "text": "Understood. I’ll respect that."
+      },
+      {
+        "style": "Brief",
+        "text": "Got it. Thanks for telling me."
+      }
+    ]
+  },
+  "uncertain": {
+    "truth": "There isn’t enough context to tell how they feel.",
+    "core_intent": "Start with what they said. Their tone and intent are still open to interpretation.",
+    "action_items": [
+      "Respect their stated preferences."
+    ],
+    "radar": [
+      {
+        "label": "Context available",
+        "score": 15,
+        "level": "low",
+        "note": "Demo estimate"
+      },
+      {
+        "label": "Uncertainty",
+        "score": 90,
+        "level": "high"
+      }
+    ],
+    "suggested_replies": [
+      {
+        "style": "Acknowledge",
+        "text": "Got it, thanks."
+      },
+      {
+        "style": "Clarify",
+        "text": "I want to make sure I got that right. Could you say a bit more?"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "choice",
+      "truth": "They’ve left the choice to you.",
+      "intent": "They may be flexible or just tired of deciding. There’s no clear sign of sarcasm.",
+      "reply": "Any hard no’s before I pick?"
+    },
+    {
+      "id": "game",
+      "truth": "They say they’re wrapping up after this game.",
+      "intent": "That tells you which game, but not how long it’ll take.",
+      "reply": "Want to catch up when you’re done?"
+    },
+    {
+      "id": "favor",
+      "truth": "They’re asking for help and expect it to be quick.",
+      "intent": "The time it takes is still an estimate. It’s fine to ask about scope first.",
+      "reply": "What exactly do you need me to do? I’ll check my schedule."
+    },
+    {
+      "id": "invite",
+      "truth": "You’ve been invited to join them.",
+      "intent": "This is an invitation. You can’t tell if it’s a date from this alone.",
+      "reply": "What time were you thinking?"
+    },
+    {
+      "id": "followup",
+      "truth": "They’re following up on an earlier conversation.",
+      "intent": "They may need a decision or an update. The phrase alone doesn’t tell you how annoyed they are.",
+      "reply": "Which part do you need me to confirm?"
+    },
+    {
+      "id": "fine",
+      "truth": "They’re saying things are okay.",
+      "intent": "They may be reassuring you or ready to move on. Avoid assuming the opposite.",
+      "reply": "Okay, thanks for letting me know."
+    },
+    {
+      "id": "sometime",
+      "truth": "They’ve floated the idea of getting together without picking a date.",
+      "intent": "It could be a friendly sign-off or a real invitation. There’s no firm plan yet.",
+      "reply": "I’d be up for that. Does Thursday work for you?"
+    }
+  ],
+  "workplace": {
+    "truth": "This is about a work request. Check the message for the deliverable and timing.",
+    "core_intent": "It may help to confirm the scope. There isn’t enough context to assign blame.",
+    "action_items": [
+      "Clarify what’s needed and when.",
+      "Ask which work takes priority if deadlines conflict."
+    ],
+    "radar": [
+      {
+        "label": "Time pressure",
+        "score": 40,
+        "level": "medium",
+        "note": "Demo estimate"
+      },
+      {
+        "label": "Scope uncertainty",
+        "score": 55,
+        "level": "medium"
+      }
+    ],
+    "suggested_replies": [
+      {
+        "style": "Clarify",
+        "text": "Could you confirm the deliverable and deadline?"
+      },
+      {
+        "style": "Set a boundary",
+        "text": "If this takes priority, what should I move back?"
+      }
+    ]
+  }
+}

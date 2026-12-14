@@ -1,4 +1,5 @@
 """Local-only two-account demo. Does not load live credentials or connect to live services."""
+import argparse
 from pathlib import Path
 import secrets
 import sys
@@ -15,9 +16,13 @@ from app.services import auth_service
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=8010)
+    port = parser.parse_args().port
+    base = f"http://127.0.0.1:{port}"
     with TemporaryDirectory() as directory:
         settings = Settings(
-            _env_file=None, app_base_url="http://127.0.0.1:8010",
+            _env_file=None, app_base_url=base,
             database_url=f"sqlite:///{Path(directory).as_posix()}/sim.db",
             secret_key=secrets.token_urlsafe(48), admin_password=secrets.token_urlsafe(18),
             enable_simulator=True, memory_window_size=8, ai_provider="demo",
@@ -31,8 +36,8 @@ def main() -> None:
             for name in ("alice", "bob"):
                 account = auth_service.register_user(db, name, name, secrets.token_urlsafe(24))
                 auth_service.link_platform_identity(db, account, "line", f"U_line_{name}_001")
-        print("http://127.0.0.1:8010/simulator  ·  LINE  ·  U_line_alice_001 / U_line_bob_001")
-        uvicorn.run(app, host="127.0.0.1", port=8010, proxy_headers=False)
+        print(f"{base}/simulator  ·  LINE  ·  U_line_alice_001 / U_line_bob_001")
+        uvicorn.run(app, host="127.0.0.1", port=port, proxy_headers=False)
 
 
 if __name__ == "__main__":

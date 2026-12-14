@@ -1,0 +1,57 @@
+{
+  "boundary": {
+    "zh-TW": "這句先不吐槽，請尊重對方的界線。",
+    "en-US": "No punchline here. Take that boundary seriously."
+  },
+  "topics": [
+    {
+      "pattern": "改天約|有空約|下次再約|\\b(?:grab (?:coffee|lunch|a drink) sometime|we should (?:totally )?(?:hang out|catch up) sometime)\\b",
+      "zh-TW": "「改天」跟「下次」約在「有空」見面，三個都還沒到。",
+      "en-US": "Great, I’ll send a calendar invite for the 32nd of Someday."
+    },
+    {
+      "pattern": "順手|簡單|一下|很快|五分鐘|\\b(?:quick (?:favor|question|thing|sync|call)|real quick|five minutes|5 min|only take|easy fix|just a sec|tiny ask)",
+      "zh-TW": "偵測到「一下」這個時間單位，換算成工時仍是未解之謎。",
+      "en-US": "A quick favor. I’ll just move my 3 p.m., my 4 p.m., and dinner."
+    },
+    {
+      "pattern": "最後一場|最後一局|再一局|再一場|\\b(?:one more|last|final) (?:game|round|match)",
+      "zh-TW": "「最後一場」的續集，打到早餐店阿姨問你「今天一樣嗎？」",
+      "en-US": "One last game. Now in its sixth season."
+    },
+    {
+      "pattern": "隨便|都可以|都好|晚餐|吃飯|拉麵|五家|\\b(?:whatever|anything|anywhere|don['’]?t care|you (?:choose|pick)|dinner|tacos?|pizza|sushi|restaurants?|places to eat)\\b",
+      "zh-TW": "「隨便」這家店的地址，到現在 Google 地圖還是查不到。",
+      "en-US": "I’m down for anything. I’ve narrowed it down to everything except the six places you just named."
+    },
+    {
+      "pattern": "報告|需求|改了|簡報|下班|今天要|\\b(?:deadline|eod|asap|report|slides?|deck|friday|scope|requirements?)\\b",
+      "zh-TW": "檔名已更新為「最終版_真的最終版_這次拜託不要再改了」。",
+      "en-US": "The deadline is set in stone. The scope is on a whiteboard with wheels."
+    },
+    {
+      "pattern": "開會|會議|\\b(?:circle back|touch base|meeting|per my last email|loop(?:ing)? (?:you )?in)\\b",
+      "zh-TW": "會議結論出來了，大家再喬一個時間開會。",
+      "en-US": "This meeting could’ve been an email. The email has requested a meeting."
+    },
+    {
+      "pattern": "已讀|回訊|\\b(?:left on read|read receipts?|text me back|reply|respond)\\b",
+      "zh-TW": "已讀不是不回，是回覆還在跑簽核流程。",
+      "en-US": "Your message has been read and forwarded to the Department of Overthinking."
+    },
+    {
+      "pattern": "沒事|沒關係|開心就好|我很好|\\b(?:i['’]?m fine|it['’]?s fine|no worries|all good|fine by me)\\b",
+      "zh-TW": "這句「沒事」的閱讀測驗，請問可以用鉛筆作答嗎？",
+      "en-US": "“I’m fine.” Two words, and somehow I’m reading the terms and conditions."
+    },
+    {
+      "pattern": "家人|過年|媽媽|爸爸|\\b(?:parents?|family|thanksgiving|mom|dad)\\b",
+      "zh-TW": "家族群組一跳通知，連手機都先深呼吸。",
+      "en-US": "The family group chat has entered its annual Thanksgiving deposition."
+    }
+  ],
+  "fallback": {
+    "zh-TW": "這段對話先幫你存個檔，等雙方冷靜再讀取。",
+    "en-US": "Somewhere, a perfectly good group chat just turned into a team-building exercise."
+  }
+}

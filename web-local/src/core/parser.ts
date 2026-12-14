@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import { modes } from './skills';
 import type {
   RadarItem,
@@ -112,7 +113,7 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
     .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .trim();
   if (!trimmed) {
-    throw new Error('模型回傳空內容，無法解析情報簡報。');
+    throw new Error(t('parseEmpty'));
   }
 
   // 1. Direct parse (raw + repaired)
@@ -150,7 +151,7 @@ export function extractJsonObject(raw: string): Record<string, unknown> {
   }
   const tail = trimmed.length > 160 ? ` … ${trimmed.slice(-80)}` : '';
   throw new Error(
-    `無法從模型輸出解析合法 JSON${detail}，請重試一次。片段：${trimmed.slice(0, 100)}${tail}`
+    `${t('parseFailed')} ${detail} ${trimmed.slice(0, 100)}${tail}`
   );
 }
 
@@ -174,7 +175,7 @@ export function parseRouterResult(raw: string): RouterResult {
   const reason =
     typeof obj.reason === 'string' && obj.reason.trim()
       ? obj.reason.trim()
-      : '依上下文判斷為 ' + mode;
+      : t('contextMode') + mode;
 
   return { mode, confidence, reason };
 }
@@ -192,7 +193,7 @@ export function parseBriefingResult(
   const truth =
     typeof obj.truth === 'string' && obj.truth.trim()
       ? obj.truth.trim()
-      : '對方正在傳達隱含訴求，建議先冷靜確認核心事實。';
+      : t('unclear');
 
   const core_intent =
     typeof obj.core_intent === 'string' && obj.core_intent.trim()
@@ -205,7 +206,7 @@ export function parseBriefingResult(
     .filter(Boolean)
     .slice(0, 3);
   if (action_items.length === 0) {
-    action_items.push('先針對核心事實做簡短確認，避免過度解讀或被情緒牽動。');
+    action_items.push(t('checkFacts'));
   }
 
   const rawRadar = Array.isArray(obj.radar) ? obj.radar : [];
@@ -231,8 +232,8 @@ export function parseBriefingResult(
   if (radar.length === 0) {
     radar.push(
       detected_mode === 'workplace'
-        ? { label: '情緒雜訊值', score: 60, level: 'medium' }
-        : { label: '曖昧訊號值', score: 60, level: 'medium' }
+        ? { label: t('noise'), score: 60, level: 'medium' }
+        : { label: t('ambiguity'), score: 60, level: 'medium' }
     );
   }
 
@@ -242,7 +243,7 @@ export function parseBriefingResult(
       if (!entry || typeof entry !== 'object') return null;
       const rec = entry as Record<string, unknown>;
       const style =
-        typeof rec.style === 'string' && rec.style.trim() ? rec.style.trim() : '推薦回覆';
+        typeof rec.style === 'string' && rec.style.trim() ? rec.style.trim() : t('recommended');
       const text = typeof rec.text === 'string' ? rec.text.trim() : '';
       if (!text) return null;
       return { style, text };
@@ -252,8 +253,8 @@ export function parseBriefingResult(
 
   if (suggested_replies.length === 0) {
     suggested_replies.push({
-      style: '穩重確認版',
-      text: '收到，我整理一下目前的重點，稍後確認細節後回覆你。',
+      style: t('calm'),
+      text: t('confirmLater'),
     });
   }
 

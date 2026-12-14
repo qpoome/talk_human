@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import tr
 from ..core.security import (
     generate_short_code,
     generate_user_id,
@@ -56,13 +57,13 @@ def register_user(
 ) -> User:
     clean_username = username.strip().lower()
     if not USERNAME_RE.match(clean_username):
-        raise ValueError("帳號須為 3~32 碼英數字、底線、點或連字號。")
+        raise ValueError(tr("auth.username"))
     if len(password) < 6:
-        raise ValueError("密碼長度至少需要 6 碼。")
+        raise ValueError(tr("auth.password"))
 
     existing = db.scalar(select(User).where(User.username == clean_username))
     if existing:
-        raise ValueError(f"帳號 '{clean_username}' 已被註冊，請改用登入或換一個帳號。")
+        raise ValueError(tr("auth.taken", clean_username))
 
     user = User(
         id=generate_user_id(),
@@ -228,7 +229,7 @@ def consume_bot_to_web_token(
 ) -> PlatformIdentity:
     token = get_valid_token(db, code, "bot_to_web")
     if not token or not token.platform or not token.platform_user_id:
-        raise ValueError("綁定連結已失效或已被使用，請回到聊天室重新輸入 /login 取得新連結。")
+        raise ValueError(tr("auth.stale"))
 
     token.used_at = utcnow()
     db.flush()
@@ -250,11 +251,11 @@ def consume_web_to_bot_token(
 ) -> User:
     token = get_valid_token(db, code, "web_to_bot")
     if not token or not token.user_id:
-        raise ValueError("綁定碼無效或已過期，請到登入入口重新產生綁定碼。")
+        raise ValueError(tr("auth.code"))
 
     user = db.get(User, token.user_id)
     if not user:
-        raise ValueError("找不到綁定碼對應的帳號。")
+        raise ValueError(tr("auth.account"))
 
     token.used_at = utcnow()
     db.flush()

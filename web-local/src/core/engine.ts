@@ -1,3 +1,5 @@
+import en from '@shared/locales/en-US/demo.json';
+import { locale, t } from './i18n';
 import demo from '@shared/demo.json';
 import type {
   AnalysisMode,
@@ -10,7 +12,7 @@ import type {
 import type { SlidingWindowMemory } from './memory';
 import { buildAnalysisSystemPrompt, buildRouterSystemPrompt, modes, getSkill } from './skills';
 import { extractJsonObject, parseBriefingResult, parseRouterResult } from './parser';
-import { PRESET_SCENARIOS } from '../data/presets';
+import { getPresets } from '../data/presets';
 
 export interface ProgressUpdate {
   stage: 'routing' | 'loading-model' | 'analyzing';
@@ -18,24 +20,31 @@ export interface ProgressUpdate {
   progress?: number; // 0..1 when downloading WebLLM weights
 }
 
+function model(id: string, name: string, hint: Parameters<typeof t>[0], memory = '') {
+  return {
+    id,
+    get label() { return name + ' (' + t(hint) + memory + ')'; },
+  };
+}
+
 export const GEMINI_MODELS = [
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (推薦 · 極速)' },
-  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (均衡進階)' },
-  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (高效新世代)' },
+  model('gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite', 'modelFast'),
+  model('gemini-3.6-flash', 'Gemini 3.6 Flash', 'modelBalanced'),
+  model('gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'modelNew'),
 ];
 
 export const GROQ_MODELS = [
-  { id: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (推薦)' },
-  { id: 'qwen/qwen3-32b', label: 'Qwen3 32B (中文佳)' },
-  { id: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (極速)' },
+  model('llama-3.3-70b-versatile', 'Llama 3.3 70B Versatile', 'modelDefault'),
+  model('qwen/qwen3-32b', 'Qwen3 32B', 'modelChinese'),
+  model('llama-3.1-8b-instant', 'Llama 3.1 8B Instant', 'modelSpeed'),
 ];
 
 export const WEBLLM_MODELS = [
-  { id: 'Qwen2.5-7B-Instruct-q4f16_1-MLC', label: 'Qwen2.5 7B Instruct (推薦 · 繁中穩定 · ~5.1GB VRAM)' },
-  { id: 'Qwen3.5-9B-q4f16_1-MLC', label: 'Qwen3.5 9B (最強中文理解 · ~6.4GB VRAM)' },
-  { id: 'Qwen3-8B-q4f16_1-MLC', label: 'Qwen3 8B (高效中文 · ~5.7GB VRAM)' },
-  { id: 'Llama-3.1-8B-Instruct-q4f16_1-MLC', label: 'Llama 3.1 8B Instruct (多語通用 · ~5.0GB VRAM)' },
-  { id: 'Qwen3.5-4B-q4f16_1-MLC', label: 'Qwen3.5 4B (中階顯卡備選 · ~3.9GB VRAM)' },
+  model('Qwen2.5-7B-Instruct-q4f16_1-MLC', 'Qwen2.5 7B Instruct', 'modelStable', ' · ~5.1 GB VRAM'),
+  model('Qwen3.5-9B-q4f16_1-MLC', 'Qwen3.5 9B', 'modelStrong', ' · ~6.4 GB VRAM'),
+  model('Qwen3-8B-q4f16_1-MLC', 'Qwen3 8B', 'modelEfficient', ' · ~5.7 GB VRAM'),
+  model('Llama-3.1-8B-Instruct-q4f16_1-MLC', 'Llama 3.1 8B Instruct', 'modelMulti', ' · ~5.0 GB VRAM'),
+  model('Qwen3.5-4B-q4f16_1-MLC', 'Qwen3.5 4B', 'modelSmall', ' · ~3.9 GB VRAM'),
 ];
 
 // Cached WebLLM runtime so subsequent calls stay instant without re-loading weights
@@ -133,7 +142,7 @@ async function callGemini(
   onProgress?: (update: ProgressUpdate) => void
 ): Promise<{ text: string; usedModel: string }> {
   if (!apiKey.trim()) {
-    throw new Error('請先在右側設定面板填入 Gemini API Key（Google AI Studio 可免費取得），或切換至 Demo / WebLLM 模式。');
+    throw new Error(t('missingKey', {provider: 'Gemini'}));
   }
 
   const candidateModels = [
@@ -152,7 +161,7 @@ async function callGemini(
       if (mIdx > 0 && attempt === 1) {
         onProgress?.({
           stage: 'analyzing',
-          message: `原模型目前尖峰高負載 (${lastStatus})，自動切換備援模型 ${currentModel}…`,
+          message: t('switchModel', {code: lastStatus, model: currentModel}),
         });
       }
 
@@ -204,7 +213,7 @@ async function callGemini(
           .trim();
         const text = nonThoughtText || fallbackText;
         if (!text) {
-          throw new Error('Gemini API 未回傳內容，請檢查模型名稱或稍後再試。');
+          throw new Error(t('noOutput', {provider: 'Gemini'}));
         }
         return { text, usedModel: currentModel };
       }
@@ -219,7 +228,7 @@ async function callGemini(
       if (isTransient && attempt < maxAttempts) {
         onProgress?.({
           stage: 'analyzing',
-          message: `Gemini ${currentModel} 暫時高負載 (${response.status})，1.2 秒後自動重試…`,
+          message: t('retry', {model: currentModel, code: response.status}),
         });
         await sleep(1200);
         continue;
@@ -231,16 +240,16 @@ async function callGemini(
       }
 
       // Auth / bad request errors (400, 401, 403): fail fast
-      throw new Error(`Gemini API 呼叫失敗 (${response.status})：${lastErrSnippet}`);
+      throw new Error(t('apiError', {provider: 'Gemini', code: response.status}) + ' ' + lastErrSnippet);
     }
   }
 
   if (lastStatus === 503 || lastStatus === 429) {
     throw new Error(
-      `Gemini 服務目前處於尖峰高負載（HTTP ${lastStatus}），已自動重試並嘗試所有備援模型仍暫時忙碌。請稍候 10～30 秒再試，或先切換至 Groq / WebLLM 模式。`
+      t('busy', {code: lastStatus})
     );
   }
-  throw new Error(`Gemini API 呼叫失敗 (${lastStatus})：${lastErrSnippet}`);
+  throw new Error(t('apiError', {provider: 'Gemini', code: lastStatus}) + ' ' + lastErrSnippet);
 }
 
 async function callGroq(
@@ -250,7 +259,7 @@ async function callGroq(
   userPrompt: string
 ): Promise<string> {
   if (!apiKey.trim()) {
-    throw new Error('請先在右側設定面板填入 Groq API Key（console.groq.com 可免費申請），或切換至 Demo / WebLLM 模式。');
+    throw new Error(t('missingKey', {provider: 'Groq'}));
   }
 
   const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
@@ -272,7 +281,7 @@ async function callGroq(
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
-    throw new Error(`Groq API 呼叫失敗 (${response.status})：${errText.slice(0, 220)}`);
+    throw new Error(t('apiError', {provider: 'Groq', code: response.status}) + ' ' + errText.slice(0, 220));
   }
 
   const data = (await response.json()) as {
@@ -280,7 +289,7 @@ async function callGroq(
   };
   const text = data.choices?.[0]?.message?.content;
   if (!text) {
-    throw new Error('Groq API 未回傳內容，請稍後再試。');
+    throw new Error(t('noOutput', {provider: 'Groq'}));
   }
   return text;
 }
@@ -289,10 +298,10 @@ async function ensureWebLLMEngine(
   modelId: string,
   onProgress?: (update: ProgressUpdate) => void
 ): Promise<MLCEngineLike> {
-  if (import.meta.env.MODE === 'extension') throw new Error('側欄不支援 WebLLM。');
+  if (import.meta.env.MODE === 'extension') throw new Error(t('noWebllm'));
   if (!('gpu' in navigator)) {
     throw new Error(
-      '此瀏覽器不支援 WebGPU，無法執行本地 WebLLM。請使用最新版 Chrome / Edge，或改用 Gemini Flash / Groq 免費雲端引擎。'
+      t('noGpu')
     );
   }
 
@@ -313,7 +322,7 @@ async function ensureWebLLMEngine(
 
   onProgress?.({
     stage: 'loading-model',
-    message: `正在初始化本地模型 ${modelId}（首次需下載並快取於瀏覽器）…`,
+    message: t('init', {model: modelId}),
     progress: 0,
   });
 
@@ -322,7 +331,7 @@ async function ensureWebLLMEngine(
     initProgressCallback: (report) => {
       onProgress?.({
         stage: 'loading-model',
-        message: report.text || `正在載入 ${modelId}…`,
+        message: report.text || t('loading', {model: modelId}),
         progress: typeof report.progress === 'number' ? report.progress : undefined,
       });
     },
@@ -353,41 +362,49 @@ async function callWebLLM(
 
   const text = completion.choices[0]?.message?.content;
   if (!text) {
-    throw new Error('WebLLM 未回傳內容，請再試一次。');
+    throw new Error(t('noOutput', {provider: 'WebLLM'}));
   }
   return text;
+}
+
+function contains(text: string, word: string) {
+  return /^[a-z ]+$/i.test(word) ? new RegExp('\\b' + word + '\\b', 'i').test(text) : text.includes(word);
 }
 
 function heuristicRoute(latest: string, context: string): RouterResult {
   for (const text of [latest, context]) {
     const [mode, hits] = Object.entries(demo.keywords)
       .filter(([key]) => modes.includes(key))
-      .map(([key, words]) => [key, words.filter(word => text.includes(word)).length] as const)
+      .map(([key, words]) => [key, words.filter(word => contains(text, word)).length] as const)
       .sort((a,b) => b[1] - a[1])[0];
     if (hits) return {
       mode, confidence: Math.min(90, 45 + hits * 10),
-      reason: 'Demo 關鍵字符合「' + getSkill(mode).title + '」',
+      reason: t('match', {name: getSkill(mode).title}),
     };
   }
-  return {mode: 'general', confidence: 0, reason: '線索不足，按一般對話理解。'};
+  return {mode: 'general', confidence: 0, reason: t('noClues')};
 }
 
 function buildFallbackDemoBriefing(
   message: string,
   mode: ResolvedMode
 ): SubtextBriefing {
-  const example = new RegExp(demo.boundary, 'i').test(message) ? demo.refusal : demo.uncertain;
-  const match = demo.cases.find(item => new RegExp(item.pattern).test(message));
-  if (match && example !== demo.refusal) {
+  const pack = locale === 'en-US' ? en : demo;
+  const example = new RegExp(demo.boundary, 'i').test(message) ? pack.refusal : pack.uncertain;
+  const cue = demo.cases.find(item => new RegExp(item.pattern, 'i').test(message));
+  const match = pack.cases.find(item => item.id === cue?.id);
+  if (match && example !== pack.refusal) {
     return {
       detected_mode: mode, ...example, truth: match.truth, core_intent: match.intent,
-      action_items: ['依自己的意願決定要不要回應。'],
-      suggested_replies: [{style: '自然確認', text: match.reply}, example.suggested_replies[0]],
+      action_items: [t('optional')],
+      suggested_replies: [{style: t('clarify'), text: match.reply}, example.suggested_replies[0]],
     } as SubtextBriefing;
   }
-  if (example === demo.refusal || mode !== 'workplace' || !demo.keywords.workplace.some(w => message.includes(w))) {
+  if (example === pack.refusal || mode !== 'workplace' || !demo.keywords.workplace.some(w => contains(message, w))) {
     return {detected_mode: mode, ...example} as SubtextBriefing;
   }
+
+  if (locale === 'en-US') return {detected_mode: mode, ...en.workplace} as SubtextBriefing;
 
   const looksUrgent = /急|明天|馬上|盡快|老闆|意外/.test(message);
   return {
@@ -458,7 +475,7 @@ async function runProviderCall(
     case 'webllm':
       return { text: await callWebLLM(config.webllmModel, systemPrompt, userPrompt, onProgress) };
     default:
-      throw new Error('Demo 模式不呼叫外部推理引擎。');
+      throw new Error(t('noCloud'));
   }
 }
 
@@ -466,7 +483,7 @@ export async function generateRewrite(config: EngineConfig, prompt: string, mess
   const result = await runProviderCall(config, prompt, JSON.stringify({message}), 'relay');
   const data = extractJsonObject(result.text);
   if (Object.keys(data).length !== 1 || typeof data.text !== 'string' || !data.text.trim() || data.text.length > 1800) {
-    throw new Error('沒有取得可預覽的改寫，請再試一次。');
+    throw new Error(t('invalidRewrite'));
   }
   return data.text.trim();
 }
@@ -490,12 +507,12 @@ export async function analyzeConversation(
   if (boundary || config.provider === 'demo') {
     onProgress?.({
       stage: 'analyzing',
-      message: 'Demo 模式：正在模擬動態 Skill 規則與滑動視窗分析…',
+      message: t('runningDemo'),
     });
     await new Promise((r) => setTimeout(r, 420));
 
     const normalized = latestMessage.trim();
-    const matchedPreset = PRESET_SCENARIOS.find(
+    const matchedPreset = getPresets().find(
       (p) => p.latestMessage.trim() === normalized
     );
 
@@ -526,7 +543,7 @@ export async function analyzeConversation(
       briefing,
       router: routerResult,
       provider: 'demo',
-      modelLabel: boundary ? '界線提醒（本機規則）' : 'Demo 模擬引擎（免 Key 試玩）',
+      modelLabel: boundary ? t('boundary') : t('demoEngine'),
       latencyMs: Math.round(performance.now() - startTime),
       windowTurnsUsed,
     };
@@ -539,7 +556,7 @@ export async function analyzeConversation(
   if (requestedMode === 'auto') {
     onProgress?.({
       stage: 'routing',
-      message: '正在透過 shared/skills/router.md 判斷對話情境…',
+      message: t('routing'),
     });
     const rawRouterRes = await runProviderCall(
       config,
@@ -556,7 +573,7 @@ export async function analyzeConversation(
 
   onProgress?.({
     stage: 'analyzing',
-    message: '正在分析情境 · ' + getSkill(resolvedMode).title,
+    message: t('reading') + ' · ' + getSkill(resolvedMode).title,
   });
 
   const rawBriefingRes = await runProviderCall(
@@ -571,7 +588,7 @@ export async function analyzeConversation(
   const usedGeminiModel = rawBriefingRes.usedModel || config.geminiModel;
   const geminiLabel =
     usedGeminiModel !== config.geminiModel
-      ? `Gemini · ${usedGeminiModel} (自動備援)`
+      ? `Gemini · ${usedGeminiModel} (${t('backup')})`
       : `Gemini · ${usedGeminiModel}`;
 
   const modelLabel =

@@ -11,8 +11,13 @@ textarea, input, select, button, section {
   border: 1px solid #36434f; border-radius: 9px; margin-top: 6px;
 }
 button { cursor: pointer; font-weight: 600; }
-button:first-child { background: #78e6c1; color: #0c2822; }
+button[value="rewrite"] { background: #78e6c1; color: #0c2822; }
 button:disabled { opacity: .6; }
 #status { color: #ffd3ac; }
 #result { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 [hidden] { display: none; }
+
+#language { width: auto; padding: 6px; }
+
+header { justify-content: space-between; flex-wrap: wrap; }
+.commentary button { font-size: 13px; color: #b1c0cf; padding: 6px; }

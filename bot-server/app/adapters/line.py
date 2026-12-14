@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from ..core.i18n import tr
 from ..config import Settings
 from ..core.security import (
     sign_session_cookie,
@@ -133,7 +134,7 @@ def create_line_router(
                 )
             except Exception:
                 logger.exception("Unhandled error while processing LINE message for user %s", line_user_id)
-                reply_text = "⚠️ 系統處理訊息時發生暫時性錯誤，請稍後再試。"
+                reply_text = tr("error.chat")
 
             reply_token = str(event.get("replyToken") or "")
             await send_line_reply(reply_token, reply_text, settings.line_channel_access_token)
@@ -151,14 +152,14 @@ def create_line_router(
         state_data = verify_oauth_state(state, settings.secret_key)
         if not state_data or not code:
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': 'LINE Login 授權驗證失敗或已逾時'})}",
+                url=f"/auth?{urlencode({'err': tr('web.lineExpired')})}",
                 status_code=303,
             )
 
         if not settings.line_login_channel_id.strip() or not settings.line_login_channel_secret.strip():
             logger.warning("LINE Login callback invoked without LINE Login credentials configured.")
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': '系統尚未完成 LINE Login 設定'})}",
+                url=f"/auth?{urlencode({'err': tr('web.lineSetup')})}",
                 status_code=303,
             )
 
@@ -178,7 +179,7 @@ def create_line_router(
                 if token_resp.status_code != 200:
                     logger.error("LINE OAuth token exchange failed (%s): %s", token_resp.status_code, token_resp.text[:300])
                     return RedirectResponse(
-                        url=f"/auth?{urlencode({'err': 'LINE Token 交換失敗，請檢查 LINE Login 設定'})}",
+                        url=f"/auth?{urlencode({'err': tr('web.lineToken')})}",
                         status_code=303,
                     )
                 access_token = token_resp.json().get("access_token", "")
@@ -189,14 +190,14 @@ def create_line_router(
                 if profile_resp.status_code != 200:
                     logger.error("LINE OAuth profile fetch failed (%s): %s", profile_resp.status_code, profile_resp.text[:300])
                     return RedirectResponse(
-                        url=f"/auth?{urlencode({'err': '無法讀取 LINE 使用者資料'})}",
+                        url=f"/auth?{urlencode({'err': tr('web.lineProfile')})}",
                         status_code=303,
                     )
                 profile = profile_resp.json()
         except httpx.HTTPError as exc:
             logger.error("LINE OAuth network error: %s", exc)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': '連線 LINE 授權伺服器失敗，請稍後再試'})}",
+                url=f"/auth?{urlencode({'err': tr('web.lineConnect')})}",
                 status_code=303,
             )
 
@@ -204,7 +205,7 @@ def create_line_router(
         display_name = str(profile.get("displayName") or "LINE User")
         if not line_uid:
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': 'LINE 回傳資料缺少 userId'})}", status_code=303
+                url=f"/auth?{urlencode({'err': tr('web.lineMissing')})}", status_code=303
             )
 
         # If user is already logged in on web, link LINE to that unified account; else find/create
@@ -224,7 +225,7 @@ def create_line_router(
                 pass
 
         resp = RedirectResponse(
-            url=f"/auth?{urlencode({'msg': f'LINE Login 登入成功（{display_name}）！'})}",
+            url=f"/auth?{urlencode({'msg': tr('web.lineLogin', display_name)})}",
             status_code=303,
         )
         resp.set_cookie(

@@ -13,6 +13,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, 
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..core.i18n import tr, using_locale
 from ..config import Settings
 from ..core.security import (
     sign_session_cookie,
@@ -21,7 +22,7 @@ from ..core.security import (
 )
 from ..services import auth_service
 from ..services.narrator import PUBLIC_COMMANDS, public_text
-from ..services.command_router import BotCommandRouter
+from ..services.command_router import BotCommandRouter, reply_locale
 from ..web.portal import SESSION_COOKIE
 
 logger = logging.getLogger(__name__)
@@ -162,7 +163,7 @@ def create_slack_router(
                 )
         except Exception:
             logger.exception("Unhandled error in async Slack slash command for user %s", user_id)
-            reply_text = "⚠️ 解析訊息時發生暫時性錯誤，請稍後再試。"
+            reply_text = tr("error.parse")
         await send_slack_response_url(response_url, reply_text, replace_original=True)
 
     async def _run_event_async(
@@ -183,7 +184,7 @@ def create_slack_router(
                 )
         except Exception:
             logger.exception("Unhandled error in async Slack event for user %s", slack_user_id)
-            reply_text = "⚠️ 系統處理訊息時發生暫時性錯誤，請稍後再試。"
+            reply_text = tr("error.chat")
         await send_slack_message(channel, reply_text, settings.slack_bot_token)
 
     def _require_valid_slack_signature(
@@ -267,7 +268,7 @@ def create_slack_router(
             )
         except Exception:
             logger.exception("Unhandled error while processing Slack event for user %s", slack_user_id)
-            reply_text = "⚠️ 系統處理訊息時發生暫時性錯誤，請稍後再試。"
+            reply_text = tr("error.chat")
         await send_slack_message(channel, reply_text, settings.slack_bot_token)
         return {"ok": True, "reply": reply_text}
 
@@ -303,10 +304,8 @@ def create_slack_router(
                     full_text,
                     response_url,
                 )
-                return {
-                    "response_type": "ephemeral",
-                    "text": "⏳ 正在處理指令，請稍候…",
-                }
+                with using_locale(reply_locale(db, "slack", user_id, full_text)):
+                    return {"response_type": "ephemeral", "text": tr("error.wait")}
             logger.warning("Ignored untrusted Slack response_url in slash command: %s", response_url[:120])
 
         try:
@@ -319,7 +318,7 @@ def create_slack_router(
             )
         except Exception:
             logger.exception("Unhandled error in Slack slash command for user %s", user_id)
-            reply_text = "⚠️ 系統處理指令時發生暫時性錯誤，請稍後再試。"
+            reply_text = tr("error.command")
         # Ephemeral response keeps personal subtext briefings private to the caller
         return {"response_type": "ephemeral", "text": reply_text}
 
@@ -333,14 +332,14 @@ def create_slack_router(
         state_data = verify_oauth_state(state, settings.secret_key)
         if not state_data or not code:
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': 'Slack 授權驗證失敗或已逾時'})}",
+                url=f"/auth?{urlencode({'err': tr('web.slackExpired')})}",
                 status_code=303,
             )
 
         if not settings.slack_client_id.strip() or not settings.slack_client_secret.strip():
             logger.warning("Slack OAuth callback invoked without Slack OAuth credentials configured.")
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': '系統尚未完成 Slack OAuth 設定'})}",
+                url=f"/auth?{urlencode({'err': tr('web.slackSetup')})}",
                 status_code=303,
             )
 
@@ -360,14 +359,14 @@ def create_slack_router(
         except (httpx.HTTPError, ValueError) as exc:
             logger.error("Slack OAuth token exchange failed: %s", exc)
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': '連線 Slack 授權伺服器失敗，請稍後再試'})}",
+                url=f"/auth?{urlencode({'err': tr('web.slackConnect')})}",
                 status_code=303,
             )
 
         if not resp_json.get("ok"):
             logger.error("Slack OAuth rejected: %s", resp_json.get("error", resp_json))
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': 'Slack OAuth 驗證失敗，請檢查 Slack App 設定'})}",
+                url=f"/auth?{urlencode({'err': tr('web.slackToken')})}",
                 status_code=303,
             )
 
@@ -375,7 +374,7 @@ def create_slack_router(
         slack_uid = str(authed.get("id") or "")
         if not slack_uid:
             return RedirectResponse(
-                url=f"/auth?{urlencode({'err': 'Slack 未回傳使用者 ID'})}", status_code=303
+                url=f"/auth?{urlencode({'err': tr('web.slackMissing')})}", status_code=303
             )
 
         existing_uid = verify_session_cookie(request.cookies.get(SESSION_COOKIE), settings.secret_key)
@@ -393,7 +392,7 @@ def create_slack_router(
                 pass
 
         resp = RedirectResponse(
-            url=f"/auth?{urlencode({'msg': 'Slack 登入與綁定成功！'})}",
+            url=f"/auth?{urlencode({'msg': tr('web.slackLinked')})}",
             status_code=303,
         )
         resp.set_cookie(

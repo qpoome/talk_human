@@ -21,6 +21,7 @@ from ..schemas import (
 from .parser import parse_briefing_result, parse_router_result
 from .skills import SkillLoader
 from .relay import RelayRules
+from .i18n import EN, current_locale, tr
 from .catalog import SKILLS
 
 logger = logging.getLogger(__name__)
@@ -85,6 +86,12 @@ GEMINI_BRIEFING_SCHEMA: dict[str, object] = {
 }
 
 
+def _contains(text: str, keyword: str) -> bool:
+    if re.fullmatch("[a-zA-Z ]+", keyword):
+        return bool(re.search(r"\b" + re.escape(keyword) + r"\b", text, re.I))
+    return keyword in text
+
+
 class HybridEngine:
     """Unified inference engine supporting Gemini Flash, Groq, and zero-key Demo Mock mode."""
 
@@ -95,21 +102,21 @@ class HybridEngine:
 
     async def rewrite(self, text: str, style: str = "neutral") -> str:
         if style not in self.relay.styles or not 1 <= len(text.strip()) <= 1500:
-            raise ValueError("請確認風格與長度（1～1500 字）。")
+            raise ValueError(tr("engine.invalid"))
         provider = self.settings.ai_provider.strip().lower()
         if provider == "demo":
             result = self.relay.rewrite(text, style)
         else:
-            prompt = self.relay.prompt + "\n風格要求：" + self.relay.styles[style]["instruction"]
+            prompt = self.relay.build_prompt(text, style)
             raw, _ = await self._call_provider(
                 provider, prompt, json.dumps({"message": text}, ensure_ascii=False), schema_kind="relay"
             )
             data = json.loads(raw)
             if not isinstance(data, dict) or set(data) != {"text"} or not isinstance(data["text"], str):
-                raise ValueError("無效的改寫結果。")
+                raise ValueError(tr("engine.invalidOutput"))
             result = data["text"].strip()
         if not 1 <= len(result) <= 1800:
-            raise ValueError("改寫結果為空或過長。")
+            raise ValueError(tr("engine.length"))
         return result
 
     async def analyze(
@@ -141,7 +148,7 @@ class HybridEngine:
                 briefing=briefing,
                 router=router_res,
                 provider="demo",
-                model_label="界線提醒（本機規則）" if boundary else "Demo 模擬引擎",
+                model_label=tr("engine.boundary") if boundary else tr("engine.demo"),
                 latency_ms=elapsed_ms,
                 window_turns_used=window_turns_used,
             )
@@ -168,7 +175,7 @@ class HybridEngine:
         briefing = parse_briefing_result(raw_briefing, resolved_mode)
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         if provider == "gemini":
-            suffix = " (自動備援)" if used_model != self.settings.gemini_model else ""
+            suffix = tr("engine.fallback") if used_model != self.settings.gemini_model else ""
             model_label = f"Gemini · {used_model}{suffix}"
         else:
             model_label = f"Groq · {used_model}"
@@ -193,7 +200,7 @@ class HybridEngine:
             return await self._call_gemini(system_prompt, user_prompt, schema_kind=schema_kind)
         if provider == "groq":
             return await self._call_groq(system_prompt, user_prompt), self.settings.groq_model
-        raise ValueError(f"不支援的 AI_PROVIDER: {provider}")
+        raise ValueError(tr("engine.provider", provider))
 
     async def _call_gemini(
         self,
@@ -261,7 +268,7 @@ class HybridEngine:
                         ).strip()
                         text = non_thought or fallback
                         if not text:
-                            raise ValueError("Gemini API 未回傳內容。")
+                            raise ValueError(tr("engine.gemini"))
                         return text, model_id
 
                     last_status = resp.status_code
@@ -290,9 +297,9 @@ class HybridEngine:
 
         if last_status in (429, 503):
             raise RuntimeError(
-                f"Gemini 服務目前尖峰高負載（HTTP {last_status}），已自動重試與切換備援模型仍暫時忙碌，請稍候再試。"
+                tr("engine.busy", last_status)
             )
-        raise RuntimeError(f"Gemini API 呼叫失敗 ({last_status})：{last_err}")
+        raise RuntimeError(tr("engine.error", last_status, last_err))
 
     async def _call_groq(self, system_prompt: str, user_prompt: str) -> str:
         payload = {
@@ -317,34 +324,39 @@ class HybridEngine:
             data = resp.json()
         text = data.get("choices", [{}])[0].get("message", {}).get("content", "")
         if not text:
-            raise ValueError("Groq API 未回傳內容。")
+            raise ValueError(tr("engine.groq"))
         return str(text)
 
     def _heuristic_route(self, latest: str, context: str) -> RouterResult:
         for text in (latest, context):
             hits = {
-                key: sum(word in text for word in words)
+                key: sum(_contains(text, word) for word in words)
                 for key, words in self.skills.demo["keywords"].items() if key in SKILLS
             }
             mode = max(hits, key=hits.get)
             if hits[mode]:
                 return RouterResult(mode=mode, confidence=min(90, 45 + hits[mode] * 10),
-                                    reason=f"Demo 關鍵字符合「{SKILLS[mode]}」")
-        return RouterResult(mode="general", confidence=0, reason="線索不足，按一般對話理解。")
+                                    reason=tr("engine.keyword", self.skills.read_skill(mode).splitlines()[0].lstrip('# ')))
+        return RouterResult(mode="general", confidence=0, reason=tr("engine.general"))
 
     def _demo_briefing(self, message: str, mode: ResolvedMode) -> SubtextBriefing:
+        pack = self.skills.english_demo if current_locale() == EN else self.skills.demo
         if re.search(self.skills.demo["boundary"], message, re.IGNORECASE):
-            return SubtextBriefing(detected_mode=mode, **self.skills.demo["refusal"])
-        for case in self.skills.demo["cases"]:
-            if re.search(case["pattern"], message):
-                base = self.skills.demo["uncertain"]
+            return SubtextBriefing(detected_mode=mode, **pack["refusal"])
+        for cue in self.skills.demo["cases"]:
+            if re.search(cue["pattern"], message, re.I):
+                case = next(c for c in pack["cases"] if c["id"] == cue["id"])
+                base = pack["uncertain"]
                 return SubtextBriefing(
                     detected_mode=mode, truth=case["truth"], core_intent=case["intent"],
-                    radar=base["radar"], action_items=["依自己的意願決定要不要回應。"],
-                    suggested_replies=[{"style": "自然確認", "text": case["reply"]}, base["suggested_replies"][0]],
+                    radar=base["radar"], action_items=[tr("engine.optional")],
+                    suggested_replies=[{"style": tr("engine.clarify"), "text": case["reply"]}, base["suggested_replies"][0]],
                 )
-        if mode != "workplace" or not any(w in message for w in self.skills.demo["keywords"]["workplace"]):
-            return SubtextBriefing(detected_mode=mode, **self.skills.demo["uncertain"])
+        if mode != "workplace" or not any(_contains(message, w) for w in self.skills.demo["keywords"]["workplace"]):
+            return SubtextBriefing(detected_mode=mode, **pack["uncertain"])
+
+        if current_locale() == EN:
+            return SubtextBriefing(detected_mode=mode, **pack["workplace"])
 
         urgent = bool(re.search(r"急|明天|馬上|盡快|老闆|意外|再想想", message))
         return SubtextBriefing(

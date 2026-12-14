@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import tr
 from ..config import Settings
 from ..core.security import decrypt_secret, encrypt_secret, hash_password, verify_password
 from ..models import SystemSetting, utcnow
@@ -71,7 +72,7 @@ def verify_admin_password(db: Session, settings: Settings, password: str) -> boo
 
 def set_admin_password(db: Session, new_password: str) -> None:
     if len(new_password.strip()) < 10:
-        raise ValueError("管理員密碼至少需要 10 碼。")
+        raise ValueError(tr("config.password"))
     hashed = hash_password(new_password)
     row = db.get(SystemSetting, ADMIN_HASH_KEY)
     if row:
@@ -136,7 +137,7 @@ def update_runtime_settings(
             # Blank input leaves existing secret untouched
             continue
         if key == "ai_provider" and val not in ("demo", "gemini", "groq"):
-            raise ValueError("AI 引擎只支援：demo、gemini、groq。")
+            raise ValueError(tr("config.engine"))
         stored_val = encrypt_secret(val, settings.secret_key) if is_secret else val
         upsert(key, stored_val, is_secret)
         setattr(settings, key, val)
@@ -145,7 +146,7 @@ def update_runtime_settings(
         try:
             win = max(5, min(10, int(updates["memory_window_size"])))
         except (TypeError, ValueError) as exc:
-            raise ValueError("滑動視窗大小必須為 5 ~ 10 的整數。") from exc
+            raise ValueError(tr("config.window")) from exc
         upsert("memory_window_size", str(win), False)
         settings.memory_window_size = win
 

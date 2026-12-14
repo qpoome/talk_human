@@ -1,7 +1,8 @@
+import { t } from '../core/i18n';
 import { modes, getSkill } from '../core/skills';
 import type { AnalysisOutput } from '../types';
 
-const FONT_FAMILY = "'Inter', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif";
+const FONT_FAMILY = "system-ui, 'Segoe UI', 'Microsoft JhengHei', sans-serif";
 
 function wrapText(
   ctx: CanvasRenderingContext2D,
@@ -12,13 +13,19 @@ function wrapText(
   const paragraphs = text.split('\n');
   for (const para of paragraphs) {
     let current = '';
-    for (const ch of Array.from(para)) {
-      const test = current + ch;
-      if (ctx.measureText(test).width > maxWidth && current.length > 0) {
-        lines.push(current);
-        current = ch;
-      } else {
-        current = test;
+    // Keep English words together and wrap CJK one character at a time.
+    for (const token of para.match(/[a-zA-Z0-9’'-]+|./gu) ?? []) {
+      if (current && ctx.measureText(current + token).width > maxWidth) {
+        lines.push(current.trimEnd());
+        current = '';
+      }
+      if (!current && !token.trim()) continue;
+      for (const ch of token) {
+        if (current && ctx.measureText(current + ch).width > maxWidth) {
+          lines.push(current);
+          current = '';
+        }
+        current += ch;
       }
     }
     if (current) lines.push(current);
@@ -126,14 +133,14 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Header
   ctx.fillStyle = '#f8fafc';
   ctx.font = `700 24px ${FONT_FAMILY}`;
-  ctx.fillText('🗣️ 講人話 · talk-human', pad, y + 24);
+  ctx.fillText('🗣️ ' + t('cardBrand'), pad, y + 24);
 
   ctx.fillStyle = '#94a3b8';
   ctx.font = `500 13px ${FONT_FAMILY}`;
-  ctx.fillText('潛台詞翻譯 · 娛樂參考', pad, y + 48);
+  ctx.fillText(t('cardSub'), pad, y + 48);
 
   // Mode Pill
-  const pillText = modes.includes(briefing.detected_mode) ? getSkill(briefing.detected_mode).title : '舊版紀錄';
+  const pillText = modes.includes(briefing.detected_mode) ? getSkill(briefing.detected_mode).title : t('legacy');
   ctx.font = `700 13px ${FONT_FAMILY}`;
   const pillW = ctx.measureText(pillText).width + 26;
   drawRoundedRect(ctx, width - pad - pillW, y + 6, pillW, 30, 15);
@@ -150,7 +157,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 1: Truth
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('📌 字面重點', pad, y + 14);
+  ctx.fillText('📌 ' + t('literal'), pad, y + 14);
   y += 24;
 
   drawRoundedRect(ctx, pad, y, contentW, truthBoxH, 14);
@@ -170,7 +177,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 2: Core Intent
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('🎯 可能解讀與下一步', pad, y + 14);
+  ctx.fillText('🎯 ' + t('interpret'), pad, y + 14);
   y += 24;
 
   drawRoundedRect(ctx, pad, y, contentW, intentBoxH, 12);
@@ -189,7 +196,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 3: Radar
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('📊 情緒／訊號雷達', pad, y + 14);
+  ctx.fillText('📊 ' + t('radar'), pad, y + 14);
   y += 24;
 
   const levelColor = { low: '#34d399', medium: '#fbbf24', high: '#f87171' } as const;
@@ -222,7 +229,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   // Section 4: Suggested Replies
   ctx.fillStyle = '#94a3b8';
   ctx.font = `700 13px ${FONT_FAMILY}`;
-  ctx.fillText('💬 高情商推薦回覆', pad, y + 14);
+  ctx.fillText('💬 ' + t('suggestions'), pad, y + 14);
   y += 24;
 
   for (const block of replyBlocks) {
@@ -249,7 +256,7 @@ export function exportBriefingCardPng(output: AnalysisOutput): void {
   y += 12;
   ctx.fillStyle = '#64748b';
   ctx.font = `500 12px ${FONT_FAMILY}`;
-  ctx.fillText('🔒 原始對話內容已自動隱藏 · talk-human (MIT)', pad, y + 14);
+  ctx.fillText('🔒 ' + t('privacy') + ' · talk-human (MIT)', pad, y + 14);
 
   const link = document.createElement('a');
   link.download = `talk-human-briefing-${briefing.detected_mode}.png`;
@@ -269,12 +276,12 @@ export function exportComparison(raw: string, neutral: string): void {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = '#76e4bd';
   ctx.font = 'bold 32px ' + FONT_FAMILY;
-  ctx.fillText('講人話  /  和平傳聲筒', 60, 78);
+  ctx.fillText(t('comparison'), 60, 78);
   let y = 150;
   rows.forEach((lines, idx) => {
     ctx.fillStyle = idx ? '#76e4bd' : '#a9b5c4';
     ctx.font = '22px ' + FONT_FAMILY;
-    ctx.fillText(idx ? '對方收到的' : '原本想說的', 60, y);
+    ctx.fillText(idx ? t('after') : t('before'), 60, y);
     ctx.fillStyle = '#f5faf9';
     ctx.font = font;
     lines.forEach(line => ctx.fillText(line, 60, y += 46));

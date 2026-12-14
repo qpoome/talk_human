@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any
 
+from .i18n import tr
 from .catalog import SKILLS
 from ..schemas import RadarItem, RadarLevel, ResolvedMode, RouterResult, SubtextBriefing, SuggestedReply
 
@@ -86,7 +87,7 @@ def extract_json_object(raw: str) -> dict[str, Any]:
     # Strip BOM and <think>...</think> blocks emitted by reasoning models (e.g. Qwen3)
     trimmed = re.sub(r"<think>[\s\S]*?</think>", "", raw.lstrip("\ufeff"), flags=re.IGNORECASE).strip()
     if not trimmed:
-        raise ValueError("模型回傳空內容，無法解析情報簡報。")
+        raise ValueError(tr("parse.empty"))
 
     # 1. Direct JSON (raw + repaired)
     direct = _try_parse_object(trimmed)
@@ -116,7 +117,7 @@ def extract_json_object(raw: str) -> dict[str, Any]:
             return outermost
 
     tail = f" … {trimmed[-80:]}" if len(trimmed) > 160 else ""
-    raise ValueError(f"無法從模型輸出解析合法 JSON，請重試一次。片段：{trimmed[:100]}{tail}")
+    raise ValueError(tr("parse.invalid", trimmed[:100], tail))
 
 
 def _clamp_score(val: Any) -> int:
@@ -141,7 +142,7 @@ def parse_router_result(raw: str) -> RouterResult:
     mode: ResolvedMode = raw_mode if raw_mode in SKILLS else "workplace"
     confidence = _clamp_score(obj.get("confidence", 75))
     reason = str(obj.get("reason") or "").strip() or (
-        f"依上下文判斷為 {mode}"
+        tr("parse.mode", mode)
     )
     return RouterResult(mode=mode, confidence=confidence, reason=reason)
 
@@ -154,13 +155,13 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
         raw_mode if raw_mode in SKILLS else fallback_mode
     )
 
-    truth = str(obj.get("truth") or "").strip() or "對方正在傳達隱含訴求，建議先冷靜確認核心事實。"
+    truth = str(obj.get("truth") or "").strip() or tr("parse.intent")
     core_intent = str(obj.get("core_intent") or "").strip() or truth
 
     raw_actions = obj.get("action_items") if isinstance(obj.get("action_items"), list) else []
     action_items = [str(item).strip() for item in raw_actions if str(item).strip()][:3]
     if not action_items:
-        action_items = ["先針對核心事實簡短確認，避免過度解讀或被情緒牽動。"]
+        action_items = [tr("parse.facts")]
 
     raw_radar = obj.get("radar") if isinstance(obj.get("radar"), list) else []
     radar: list[RadarItem] = []
@@ -181,7 +182,7 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
     if not radar:
         radar.append(
             RadarItem(
-                label="情緒雜訊值",
+                label=tr("parse.noise"),
                 score=60,
                 level="medium",
             )
@@ -194,7 +195,7 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
     for entry in raw_replies:
         if not isinstance(entry, dict):
             continue
-        style = str(entry.get("style") or "推薦回覆").strip()
+        style = str(entry.get("style") or tr("parse.reply")).strip()
         text = str(entry.get("text") or "").strip()
         if not text:
             continue
@@ -203,8 +204,8 @@ def parse_briefing_result(raw: str, fallback_mode: ResolvedMode) -> SubtextBrief
     if not suggested_replies:
         suggested_replies.append(
             SuggestedReply(
-                style="穩重確認版",
-                text="收到，我整理一下目前的重點，稍後確認細節後回覆你。",
+                style=tr("parse.calm"),
+                text=tr("parse.confirm"),
             )
         )
 

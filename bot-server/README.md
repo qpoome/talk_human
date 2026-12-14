@@ -70,6 +70,8 @@ Bot 不將傳話寫入分析歷史。資料庫暫存加密預覽，送出、取�
 
 ## 群組旁白與私人分析
 
+- **語言偏好**　私訊 `/lang en` 或 `/lang zh-TW`，登入前也能用。偏好以平台和平台使用者 ID 分開保存在 `locale_preferences`，登出後仍保留。`/lang auto` 會刪除偏好，依訊息判斷。純指令使用預設語言。前台、後台及模擬器可在頁首切換語言。隔離試玩預設用 8010 埠，也能用 `python scripts/playground.py --port 8011` 另開。
+- **旁白口味**　`/roast --en 改天約` 與 `/roast --zh 改天約` 只指定這一次的旁白。改寫跟隨原話語言，解讀依個人偏好。若使用 Slack 斜線指令，請一併註冊 `/lang`，也能直接在私訊使用。
 - **公開旁白**　LINE 群組用 `/translate 內容` 或 `@講人話 內容`，Slack 頻道先 @ Bot 再輸入指令或文字。支援 `/translate` 降溫、`/corporate` 主管風、`/explain` 單句解讀、`/roast` 離線吐槽。僅回應已呼叫的單句，不載入私人歷史。群組內發出的原話已經公開，想隱藏原話請改用雙方私訊。Slack Slash Commands 的回覆僅對呼叫者顯示。
 - **私人記憶**　`/group create 公司群 workplace`、`/group join <ID>`、`/group use <ID或名稱>`、`/group list`、`/group members`、`/group mode <情境>`。只有建立者能改預設情境，`/help` 列出可用情境。
 - **多輪解讀**　`/message 王主管 你再想想` 加入一則收到的訊息並分析。`/me 王主管 我會先確認範圍` 只記錄自己說過的話。`/targets`、`/history 王主管`、`/clear 王主管` 分別列出、查看及清除個人紀錄。資料庫保存原文與簡報，送入模型時只取最近 5～10 筆前文。

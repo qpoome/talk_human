@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import tr
 from ..core.catalog import MODES
 from ..core.security import generate_group_id
 from ..models import Group, GroupMember, User
@@ -31,12 +32,12 @@ def create_group(
 ) -> Group:
     clean_name = name.strip()
     if not clean_name:
-        raise ValueError("團體名稱不可為空，例如：/group create 公司群 workplace")
+        raise ValueError(tr("group.missing"))
     if len(clean_name) > 80:
-        raise ValueError("團體名稱過長（最多 80 字）。")
+        raise ValueError(tr("group.long"))
     mode = default_mode.strip().lower()
     if mode not in VALID_MODES:
-        raise ValueError("可選模式：" + "、".join(MODES))
+        raise ValueError(tr("group.modes") + ", ".join(MODES))
 
     group_id = generate_group_id()
     while db.get(Group, group_id) is not None:
@@ -64,7 +65,7 @@ def join_group(db: Session, user: User, group_id: str) -> tuple[Group, bool]:
     clean_id = group_id.strip()
     group = db.get(Group, clean_id)
     if not group:
-        raise ValueError(f"找不到團體 ID `{clean_id}`，請確認是否輸入正確（例如 grp_1a2b3c4d）。")
+        raise ValueError(tr("group.notFound", clean_id))
 
     existing = db.scalar(
         select(GroupMember).where(
@@ -121,9 +122,9 @@ def switch_group(db: Session, user: User, group_ref: str) -> Group:
         return name_matches[0]
     if len(name_matches) > 1:
         ids = "、".join(g.id for g in name_matches)
-        raise ValueError(f"你有不只一個叫「{ref}」的團體，請改用團體 ID 切換：{ids}")
+        raise ValueError(tr("group.duplicate", ref, ids))
 
-    raise ValueError(f"你尚未加入團體 `{ref}`。請先使用 /group list 查看清單，或 /group join <團體ID> 加入。")
+    raise ValueError(tr("group.notMember", ref))
 
 
 def list_user_groups(db: Session, user: User) -> list[GroupSummary]:
@@ -161,7 +162,7 @@ def list_user_groups(db: Session, user: User) -> list[GroupSummary]:
 def update_group_mode(db: Session, group: Group, mode: str) -> Group:
     clean = mode.strip().lower()
     if clean not in VALID_MODES:
-        raise ValueError("可選模式：" + "、".join(MODES))
+        raise ValueError(tr("group.modes") + ", ".join(MODES))
     group.default_mode = clean
     db.commit()
     db.refresh(group)

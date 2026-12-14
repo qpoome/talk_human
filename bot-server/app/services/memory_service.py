@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import tr
 from ..models import MessageTurn
 
 
@@ -48,21 +49,21 @@ def format_context_prompt(
 ) -> str:
     lines: list[str] = []
     for idx, turn in enumerate(turns, start=1):
-        speaker_label = f"對方({target_name})" if turn.speaker == "other" else "我方"
+        speaker_label = tr("chat.other", target_name) if turn.speaker == "other" else tr("chat.mine")
         lines.append(f"{idx}. [{speaker_label}] {turn.content}")
 
-    history_block = "\n".join(lines) if lines else "（無先前對話紀錄，這是本對象的第一則訊息）"
+    history_block = "\n".join(lines) if lines else tr("memory.new")
 
     return "\n".join(
         [
-            f"## 團體與對象脈絡",
-            f"- 所屬團體：{group_name}",
-            f"- 對話對象：{target_name}",
+            tr("memory.title"),
+            tr("memory.group", group_name),
+            tr("memory.target", target_name),
             "",
-            f"## 短期記憶上下文（滑動視窗：最近 {len(turns)}/{window_size} 輪）",
+            tr("memory.recent", len(turns), window_size),
             history_block,
             "",
-            f"## 最新收到、需要解析的「{target_name}」訊息",
+            tr("memory.latest", target_name),
             latest_message.strip(),
         ]
     )

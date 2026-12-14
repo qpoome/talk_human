@@ -1,9 +1,9 @@
-import { scenarios, styles, rewrite } from '../core/relay';
+import { locale, roast, t, type Locale } from '../core/i18n';
+import { getScenarios, getStyles, rewrite } from '../core/relay';
 import type { EngineConfig } from '../types';
 import { escapeHtml as esc } from './render';
 import { exportComparison } from './exportCard';
 
-const names = ['小橘', '阿柴'];
 const paths = {
   swap: 'M4 8h16l-4-4M20 16H4l4 4',
   reload: 'M3 4v6h6M3 10a9 9 0 1 1 2 8',
@@ -37,48 +37,84 @@ function avatar(side: number) {
 
 interface Line { side: number; raw: string; neutral: string }
 
-export function mountRelay(root: HTMLElement, config: EngineConfig) {
+export interface RelaySnapshot {
+  lines?: Line[];
+  scenario: string;
+  visible: number;
+  drafts: {raw: string; preview: string; editing: boolean; style: string; unread: boolean}[];
+}
+
+export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: RelaySnapshot) {
+  const names = [t('nameA'), t('nameB')];
+  const scenarios = getScenarios();
+  const styles = getStyles();
   let history: Line[] = [];
-  const defaultIndex = Math.max(0, scenarios.findIndex(item => item.title === '晚餐吃什麼'));
+  const defaultIndex = Math.max(0, scenarios.findIndex(item => item.id === 'dinner'));
   root.innerHTML = `
     <div class="relay-heading">
-      <div><h2>和平傳聲筒</h2><p>同機雙人試玩。預覽後，對方只收到確認稿。</p></div>
+      <div><h2>${t('relay')}</h2><p>${t('intro')}</p></div>
       <div class="scene-actions">
-        <select aria-label="試玩情境" id="scenario">
+        <select aria-label="${t('scenario')}" id="scenario">
           ${scenarios.map((scene, i) => `<option value="${i}">${esc(scene.title)}</option>`).join('')}
-          <option value="-1">空白對話</option>
+          <option value="-1">${t('blank')}</option>
         </select>
-        <button type="button" id="room-reset" title="重新開始">${icon('reload')}重來</button>
+        <button type="button" id="room-reset" title="${t('restart')}">${icon('reload')}${t('again')}</button>
       </div>
     </div>
     <div class="role-switch">${names.map((name, i) => `<button data-role-index="${i}">${avatar(i)}${name}<i></i></button>`).join('')}</div>
     <div class="room">
     ${names.map((name, i) => `
-      <section class="side" aria-label="${name}的視角">
-        <header>${avatar(i)}<strong>${name}</strong><small>${i ? 'B' : 'A'} 方視角</small>
-          <select aria-label="${name}的改寫風格">${Object.entries(styles).map(([id, s]) => `<option value="${id}">${esc(s.name)}模式</option>`).join('')}</select>
+      <section class="side" aria-label="${t('view', {name})}">
+        <header>${avatar(i)}<strong>${name}</strong><small>${t('side', {side: i ? 'B' : 'A'})}</small>
+          <select aria-label="${t('styleFor', {name})}">${Object.entries(styles).map(([id, s]) => `<option value="${id}">${esc(t('styleName', {name: s.name}))}</option>`).join('')}</select>
         </header>
         <div class="transcript" role="log" aria-live="polite"></div>
         <form>
           <div class="preview" hidden>
-            <label>傳給${names[1-i]}的版本 · 可編輯<textarea aria-label="${name}的預覽" maxlength="1800" rows="3" required></textarea></label>
-            <div><button type="button" data-back>取消</button><button class="primary">${icon('send')}確認送出</button></div>
+            <label>${t('editFor', {name: names[1-i]})}<textarea aria-label="${t('previewFor', {name})}" maxlength="1800" rows="3" required></textarea></label>
+            <div><button type="button" data-back>${t('cancel')}</button><button class="primary">${icon('send')}${t('send')}</button></div>
           </div>
           <div class="draft">
-            <textarea aria-label="${name}的原話" rows="2" maxlength="1500" placeholder="以${name}的身分說點什麼…" required></textarea>
-            <div><button type="button" data-sample>試一句</button>
-              <button class="primary">${icon('swap')}預覽改寫</button></div>
+            <textarea aria-label="${t('rawFor', {name})}" rows="2" maxlength="1500" placeholder="${t('say', {name})}" required></textarea>
+            <div><button type="button" data-sample>${t('sample')}</button>
+              <button class="primary">${icon('swap')}${t('preview')}</button></div>
           </div>
           <p class="feedback" role="status"></p>
         </form>
       </section>`).join('')}
     </div>
-    <div class="room-note"><span id="room-engine"></span><button id="compare">${icon('download')}匯出上一句對照圖</button></div>`;
+    <div class="room-note"><span id="room-engine"></span><div class="room-tools"><button id="roast" aria-expanded="false" aria-controls="commentary">${icon('bubble')}${t('roast')}</button><button id="compare">${icon('download')}${t('export')}</button></div></div>
+    <aside id="commentary" hidden>
+      <div>
+        <select aria-label="${t('voice')}">
+          <option value="zh-TW">${t('taiwan')}</option><option value="en-US">${t('america')}</option>
+        </select>
+        <small>${t('aside')}</small>
+      </div>
+      <p aria-live="polite"></p>
+    </aside>`;
 
   const scene = root.querySelector<HTMLSelectElement>('#scenario')!;
   const sides = [...root.querySelectorAll<HTMLElement>('.side')];
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-role-index]')];
   const compare = root.querySelector<HTMLButtonElement>('#compare')!;
+  const roastButton = root.querySelector<HTMLButtonElement>('#roast')!;
+  const aside = root.querySelector<HTMLElement>('#commentary')!;
+  const voice = aside.querySelector('select')!;
+  voice.value = locale;
+  function updateAside() {
+    const last = history.at(-1);
+    const output = aside.querySelector('p')!;
+    output.lang = voice.value;
+    output.textContent = last && !aside.hidden ? roast(last.raw, voice.value as Locale) : '';
+  }
+  voice.onchange = updateAside;
+  roastButton.onclick = () => {
+    aside.hidden = !aside.hidden;
+    roastButton.setAttribute('aria-expanded', String(!aside.hidden));
+    updateAside();
+    if (!aside.hidden) aside.scrollIntoView({block: 'nearest'});
+  };
   let revision = 0;
   let edited = false;
   let visible = 0;
@@ -93,16 +129,21 @@ export function mountRelay(root: HTMLElement, config: EngineConfig) {
     log.scrollTop = log.scrollHeight;
   }
   function render() {
-    compare.disabled = history.length === 0;
+    roastButton.disabled = compare.disabled = history.length === 0;
+    if (!history.length) {
+      aside.hidden = true;
+      roastButton.setAttribute('aria-expanded', 'false');
+    }
+    updateAside();
     sides.forEach((side, i) => {
       const feed = side.querySelector('.transcript')!;
       feed.innerHTML = history.map(line => {
         const own = i === line.side;
         return `<article class="${own ? 'own' : 'incoming'}">
-          <small>${own ? '我的原話' : '收到的版本'}</small>
+          <small>${own ? t('myWords') : t('theirWords')}</small>
           <div>${esc(own ? line.raw : line.neutral)}</div>
         </article>`;
-      }).join('') || '<p class="quiet">這裡會顯示你說的話和對方傳來的版本。</p>';
+      }).join('') || `<p class="quiet">${t('emptyChat')}</p>`;
       feed.scrollTop = feed.scrollHeight;
     });
   }
@@ -126,9 +167,11 @@ export function mountRelay(root: HTMLElement, config: EngineConfig) {
   }
   function confirmReset() {
     const drafts = sides.some(s => s.querySelector<HTMLTextAreaElement>('.draft textarea')!.value);
-    return (!edited && !drafts) || confirm('要清除這次試玩的對話和草稿嗎？');
+    return (!edited && !drafts) || confirm(t('resetConfirm'));
   }
-  scene.value = String(defaultIndex);
+  const selected = saved?.scenario;
+  const match = scenarios.findIndex(item => item.id === selected);
+  scene.value = String(selected === '' ? -1 : match < 0 ? defaultIndex : match);
   let previous = scene.value;
   scene.onchange = () => {
     if (!confirmReset()) { scene.value = previous; return; }
@@ -138,7 +181,7 @@ export function mountRelay(root: HTMLElement, config: EngineConfig) {
   root.querySelector<HTMLButtonElement>('#room-reset')!.onclick = () => { if (confirmReset()) reset(); };
   compare.onclick = () => {
     const last = history.at(-1);
-    if (last && confirm('對照圖會包含最後一句原話和改寫，確定下載到本機嗎？')) {
+    if (last && confirm(t('downloadConfirm'))) {
       exportComparison(last.raw, last.neutral);
     }
   };
@@ -154,7 +197,7 @@ export function mountRelay(root: HTMLElement, config: EngineConfig) {
     const sample = form.querySelector<HTMLButtonElement>('[data-sample]')!;
     let sampleIndex = i;
     sample.onclick = () => {
-      if (input.value.trim() && !confirm('要用範例取代目前的草稿嗎？')) return;
+      if (input.value.trim() && !confirm(t('replaceConfirm'))) return;
       const lines = scenarios.flatMap(s => s.lines);
       input.value = lines[sampleIndex % lines.length].raw;
       sampleIndex += 2;
@@ -181,33 +224,64 @@ export function mountRelay(root: HTMLElement, config: EngineConfig) {
         composing(true);
         render();
         if (visible === i) tabs[1-i].classList.add('unread');
-        feedback.textContent = '已送到' + names[1-i] + '的試玩視窗。';
+        feedback.textContent = t('sentTo', {name: names[1-i]});
         return;
       }
       if (!raw || input.disabled) return;
       const start = revision;
       const button = draft.querySelector<HTMLButtonElement>('.primary')!;
       input.disabled = style.disabled = button.disabled = sample.disabled = true;
-      feedback.textContent = '正在改寫…';
+      feedback.textContent = t('rewriting');
       try {
         const text = await rewrite({...config}, raw, style.value);
         if (revision !== start) return;
         result.value = text;
         composing(false);
-        if (raw === text) feedback.textContent = '沒有改動，請確認語氣或手動修改。';
+        if (raw === text) feedback.textContent = t('unchanged');
       } catch {
         if (revision !== start) return;
         composing(true);
-        feedback.textContent = '改寫失敗，請確認訊息或引擎設定。尚未送出。';
+        feedback.textContent = t('rewriteFailed');
       } finally {
         if (revision === start) button.disabled = sample.disabled = false;
       }
     };
   });
   reset();
-  return () => {
+  if (saved) {
+    if (saved.lines) {
+      edited = true;
+      history = saved.lines;
+      render();
+    }
+    saved.drafts.forEach(({raw, preview, editing, style, unread}, i) => {
+      const side = sides[i];
+      const input = side.querySelector<HTMLTextAreaElement>('.draft textarea')!;
+      const result = side.querySelector<HTMLTextAreaElement>('.preview textarea')!;
+      input.value = raw;
+      result.value = preview;
+      side.querySelector('select')!.value = style;
+      side.querySelector<HTMLElement>('.draft')!.hidden = input.disabled = side.querySelector('select')!.disabled = editing;
+      side.querySelector<HTMLElement>('.preview')!.hidden = result.disabled = !editing;
+      tabs[i].classList.toggle('unread', unread);
+    });
+    role(saved.visible);
+  }
+  function snapshot(): RelaySnapshot {
+    return {
+      lines: edited ? history : undefined, visible, scenario: scenarios[Number(scene.value)]?.id ?? '',
+      drafts: sides.map((side, i) => ({
+        raw: side.querySelector<HTMLTextAreaElement>('.draft textarea')!.value,
+        preview: side.querySelector<HTMLTextAreaElement>('.preview textarea')!.value,
+        editing: !side.querySelector<HTMLElement>('.preview')!.hidden,
+        style: side.querySelector('select')!.value, unread: tabs[i].classList.contains('unread'),
+      })),
+    };
+  }
+  function updateProvider() {
     root.querySelector('#room-engine')!.textContent = config.provider === 'demo'
-      ? '離線試玩 · 範例與文字規則，重新整理即清空'
-      : config.provider === 'webllm' ? 'WebLLM · 本機改寫' : '改寫時，原話將送至 ' + config.provider;
-  };
+      ? t('offlineHint')
+      : config.provider === 'webllm' ? t('onDevice') : t('cloudHint', {provider: config.provider});
+  }
+  return { snapshot, updateProvider, busy: () => !!root.querySelector('.draft .primary:disabled') };
 }

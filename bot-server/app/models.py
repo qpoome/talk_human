@@ -21,6 +21,15 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class LocalePreference(Base):
+    """A DM preference is specific to a platform identity, even before login."""
+
+    __tablename__ = "locale_preferences"
+    platform: Mapped[str] = mapped_column(String(32), primary_key=True)
+    platform_user_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    locale: Mapped[str] = mapped_column(String(8), nullable=False)
+
+
 class User(Base):
     """Unified cross-platform user account shared across LINE, Slack, etc."""
 

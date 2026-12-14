@@ -1,0 +1,13 @@
+{
+  "title": "End of day. Again.",
+  "lines": [
+    {
+      "raw": "I need that deck by 3 PM Friday. How many times do I have to ask?!",
+      "neutral": "Please send me the slide deck by 3 PM Friday."
+    },
+    {
+      "raw": "You keep changing the scope! Which version am I even supposed to send?",
+      "neutral": "The scope has changed a few times. Which version should I send?"
+    }
+  ]
+}

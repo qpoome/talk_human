@@ -8,7 +8,9 @@ const vite = await createServer({
 });
 after(() => vite.close());
 const load = name => vite.ssrLoadModule('/src/core/' + name + '.ts');
-const { scenarios, offlineRewrite, styles } = await load('relay');
+const { getScenarios, offlineRewrite, getStyles } = await load('relay');
+const scenarios = getScenarios();
+const styles = getStyles();
 const { SlidingWindowMemory } = await load('memory');
 const { analyzeConversation } = await load('engine');
 const { modes, getSchemaJsonText, buildRouterSystemPrompt } = await load('skills');
@@ -60,4 +62,58 @@ test('registered scenarios are available to the router, parser and structured ou
   }
   assert.ok(!modes.includes('router'));
   assert.equal(parseRouterResult('{"mode":"unknown"}').mode, 'workplace');
+});
+
+const i18n = await load('i18n');
+const { setLocale, resolveLocale, roast } = i18n;
+
+test('US scenarios, localized skills and rewrites follow independent language choices', () => {
+  assert.equal(resolveLocale('en_GB'), 'en-US');
+  assert.equal(resolveLocale('zh-Hant'), 'zh-TW');
+  assert.equal(resolveLocale('fr'), undefined);
+  setLocale('en-US');
+  try {
+    assert.deepEqual(Object.keys(getStyles()), Object.keys(styles));
+    for (const {lines} of getScenarios()) {
+      for (const {raw, neutral} of lines) assert.equal(offlineRewrite(raw, 'neutral'), neutral);
+    }
+    assert.equal(offlineRewrite('你到底有沒有在看訊息？', 'neutral'), '請確認是否收到訊息。');
+    assert.doesNotMatch(buildRouterSystemPrompt() + getSchemaJsonText(), /\p{Script=Han}/u);
+  } finally {
+    setLocale('zh-TW');
+  }
+  for (const key of Object.keys(styles)) {
+    const result = offlineRewrite('Seriously, I won’t work Friday at 3 PM!!', key);
+    assert.match(result, /I won’t work Friday at 3 PM\./);
+    assert.doesNotMatch(result, /\p{Script=Han}/u);
+  }
+});
+
+test('one line gets two local punchlines, but neither voice jokes about a refusal', () => {
+  for (const line of ['最後一場', 'One last game']) {
+    assert.match(roast(line, 'zh-TW'), /早餐店/);
+    assert.match(roast(line, 'en-US'), /sixth season/);
+  }
+  assert.match(roast('改天約', 'en-US'), /Someday/);
+  for (const line of ['No, thanks. One more game?', 'Don’t text me about dinner.', '不要再聯絡我，最後一場。']) {
+    assert.match(roast(line, 'en-US'), /boundary/);
+    assert.match(roast(line, 'zh-TW'), /界線/);
+  }
+});
+
+test('English readings cover both source languages and keep private data local on refusal', async () => {
+  setLocale('en-US');
+  try {
+    const analyze = (text, provider = 'demo') =>
+      analyzeConversation(text, new SlidingWindowMemory(5, null), 'auto', { provider });
+    const {briefing, router} = await analyze('QUICK FAVOR. Can you check this deck?');
+    assert.equal(router.mode, 'workplace');
+    assert.match(briefing.core_intent, /scope/);
+    assert.match((await analyze('你要一起嗎')).briefing.truth, /invited/);
+    const blocked = await analyze('Please stop texting me about dinner.', 'groq');
+    assert.equal(blocked.provider, 'demo');
+    assert.match(blocked.briefing.truth, /boundary/);
+  } finally {
+    setLocale('zh-TW');
+  }
 });

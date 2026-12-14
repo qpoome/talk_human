@@ -1,0 +1,29 @@
+{
+  "name": {
+    "message": "講人話 · talk-human"
+  },
+  "description": {
+    "message": "選取一句話，在側欄預覽改寫或解讀。可用離線模式在頁面顯示降溫版。"
+  },
+  "open": {
+    "message": "開啟講人話"
+  },
+  "panel": {
+    "message": "在講人話側欄開啟"
+  },
+  "overlay": {
+    "message": "在頁面顯示降溫版（離線）"
+  },
+  "size": {
+    "message": "請選取 1～1500 字。"
+  },
+  "blank": {
+    "message": "請選擇有文字的段落。"
+  },
+  "close": {
+    "message": "關閉"
+  },
+  "heading": {
+    "message": "講人話 · 離線預覽"
+  }
+}

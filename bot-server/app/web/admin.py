@@ -11,6 +11,8 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..core.i18n import current_locale, tr
+from .language import language_links, render_static
 from ..config import Settings
 from ..core.engine import HybridEngine
 from ..core.security import sign_session_cookie, verify_session_cookie
@@ -69,11 +71,11 @@ def create_admin_router(
         err_html = f'<div class="err">{_esc(err)}</div>' if err else ""
         return HTMLResponse(
             f"""<!doctype html>
-<html lang="zh-Hant">
+<html lang="{current_locale()}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>管理後台登入 · 講人話 talk-human</title>
+  <title>{tr('web.adminTitle')}</title>
   <style>
     body {{
       margin:0; min-height:100vh; display:grid; place-items:center; padding:20px;
@@ -104,17 +106,18 @@ def create_admin_router(
   </style>
 </head>
 <body>
+  {language_links()}
   <div class="card">
-    <h1>🛠️ 本機管理後台</h1>
-    <p>監控所有登入人員與群組，並集中管理 LINE Bot、Slack App 與 AI 模型設定。</p>
+    <h1>🛠️ {tr('web.local')}</h1>
+    <p>{tr('web.manageAdmin')}</p>
     {err_html}
     <form method="post" action="/admin/login">
-      <label for="password">管理員密碼（初始值見 <code>.env</code> 的 <code>ADMIN_PASSWORD</code>，至少 10 字元）</label>
-      <input id="password" name="password" type="password" required autofocus placeholder="輸入管理員密碼" />
-      <button type="submit">進入管理後台</button>
+      <label for="password">{tr('web.adminPassword')} <code>.env</code> {tr('web.from')} <code>ADMIN_PASSWORD</code>{tr('web.adminMinimum')}</label>
+      <input id="password" name="password" type="password" required autofocus placeholder="{tr('web.adminHint')}" />
+      <button type="submit">{tr('web.enterAdmin')}</button>
     </form>
     <div class="links">
-      <a href="/portal">← 返回使用者前台</a>
+      <a href="/portal">← {tr('web.back')}</a>
     </div>
   </div>
 </body>
@@ -129,7 +132,7 @@ def create_admin_router(
     ) -> RedirectResponse:
         if not config_service.verify_admin_password(db, settings, password):
             return RedirectResponse(
-                url=f"/admin/login?{urlencode({'err': '管理員密碼錯誤'})}", status_code=303
+                url=f"/admin/login?{urlencode({'err': tr('web.badAdmin')})}", status_code=303
             )
         is_https = (
             request.url.scheme == "https"
@@ -156,7 +159,7 @@ def create_admin_router(
     def admin_dashboard(request: Request) -> HTMLResponse:
         if not is_admin(request):
             return RedirectResponse(url="/admin/login", status_code=302)  # type: ignore[return-value]
-        return HTMLResponse(_ADMIN_DASHBOARD_HTML.replace("__OPTIONS__", MODE_OPTIONS).replace("__MODES__", json.dumps(MODES)))
+        return HTMLResponse(render_static(_ADMIN_DASHBOARD_HTML).replace("__OPTIONS__", MODE_OPTIONS).replace("__MODES__", json.dumps(MODES)))
 
     # ---------- Admin JSON APIs ----------
     @router.get("/api/overview", dependencies=[Depends(require_admin)])
@@ -260,7 +263,7 @@ def create_admin_router(
     def api_unlink_identity(user_id: str, identity_id: int, db: Session = Depends(get_db)) -> dict[str, bool]:
         ident = db.get(PlatformIdentity, identity_id)
         if not ident or ident.user_id != user_id:
-            raise HTTPException(status_code=404, detail="找不到該平台綁定紀錄")
+            raise HTTPException(status_code=404, detail=tr("web.identityMissing"))
         auth_service.unlink_platform_identity(db, ident.platform, ident.platform_user_id)
         return {"ok": True}
 
@@ -268,7 +271,7 @@ def create_admin_router(
     def api_delete_user(user_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
         user = db.get(User, user_id)
         if not user:
-            raise HTTPException(status_code=404, detail="找不到該使用者")
+            raise HTTPException(status_code=404, detail=tr("web.userMissing"))
         relay_service.leave(db, user.id)
         db.delete(user)
         db.commit()
@@ -278,7 +281,7 @@ def create_admin_router(
     def api_create_group(payload: AdminCreateGroupPayload, db: Session = Depends(get_db)) -> dict[str, Any]:
         owner = db.get(User, payload.owner_user_id)
         if not owner:
-            raise HTTPException(status_code=404, detail="找不到指定的建立者帳號")
+            raise HTTPException(status_code=404, detail=tr("web.ownerMissing"))
         try:
             group = group_service.create_group(
                 db, owner, name=payload.name, default_mode=payload.default_mode
@@ -295,13 +298,13 @@ def create_admin_router(
     ) -> dict[str, Any]:
         group = db.get(Group, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="找不到該群組")
+            raise HTTPException(status_code=404, detail=tr("web.missing"))
         if payload.name is not None and payload.name.strip():
             group.name = payload.name.strip()[:80]
         if payload.default_mode is not None:
             mode = payload.default_mode.strip().lower()
             if mode not in MODES:
-                raise HTTPException(status_code=400, detail="無效的情境模式")
+                raise HTTPException(status_code=400, detail=tr("web.invalidMode"))
             group.default_mode = mode
         db.commit()
         return {"ok": True, "id": group.id, "name": group.name, "default_mode": group.default_mode}
@@ -314,7 +317,7 @@ def create_admin_router(
             )
         )
         if not member:
-            raise HTTPException(status_code=404, detail="該使用者不在此群組中")
+            raise HTTPException(status_code=404, detail=tr("web.notMember"))
         db.delete(member)
         user = db.get(User, user_id)
         if user and user.active_group_id == group_id:
@@ -326,7 +329,7 @@ def create_admin_router(
     def api_delete_group(group_id: str, db: Session = Depends(get_db)) -> dict[str, bool]:
         group = db.get(Group, group_id)
         if not group:
-            raise HTTPException(status_code=404, detail="找不到該群組")
+            raise HTTPException(status_code=404, detail=tr("web.missing"))
         # Clear active_group_id references cleanly before deletion
         affected_users = list(db.scalars(select(User).where(User.active_group_id == group_id)).all())
         for u in affected_users:
@@ -354,16 +357,16 @@ def create_admin_router(
 
     @router.post("/api/settings/test-ai", dependencies=[Depends(require_admin)])
     async def api_test_ai() -> dict[str, Any]:
-        sample = "這案子老闆很看重喔！你再想想這樣交出去合不合適，明天開會前我不想看到任何意外：）"
+        sample = tr("web.testMessage")
         try:
             output = await engine.analyze(
-                context_prompt=f"## 測試訊息\n{sample}",
+                context_prompt=f"## {tr('web.test')}\n{sample}",
                 latest_message=sample,
                 requested_mode="workplace",
                 window_turns_used=0,
             )
         except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"引擎測試失敗：{exc}") from exc
+            raise HTTPException(status_code=400, detail=f"{tr('web.testError')}{exc}") from exc
         return {
             "ok": True,
             "provider": output.provider,
@@ -378,7 +381,7 @@ def create_admin_router(
         db: Session = Depends(get_db),
     ) -> dict[str, bool]:
         if not config_service.verify_admin_password(db, settings, payload.current_password):
-            raise HTTPException(status_code=400, detail="目前管理員密碼不正確")
+            raise HTTPException(status_code=400, detail=tr("web.currentWrong"))
         try:
             config_service.set_admin_password(db, payload.new_password)
         except ValueError as exc:
@@ -389,11 +392,11 @@ def create_admin_router(
 
 
 _ADMIN_DASHBOARD_HTML = """<!doctype html>
-<html lang="zh-Hant">
+<html lang="[[language]]">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>本機管理後台 · 講人話 talk-human</title>
+  <title>[[adminPage]]</title>
   <style>
     :root {
       --bg:#0a0d13; --panel:#131926; --card:#182032; --input:#0e131e;
@@ -502,18 +505,19 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
   </style>
 </head>
 <body>
+  [[switcher]]
   <div class="shell">
     <header class="topbar">
       <div class="brand">
-        <h1>🛠️ 講人話（talk-human）· 本機管理後台</h1>
-        <p>即時監控所有登入人員、群組分群、LINE / Slack Webhook 設定與 AI 推理引擎（持久化於 資料庫）</p>
+        <h1>🛠️ [[dashboard]]</h1>
+        <p>[[overview]]</p>
       </div>
       <div class="nav-actions">
-        <button class="btn" id="btn-refresh">🔄 重新整理</button>
-        <a class="btn" href="/portal">🌐 使用者前台</a>
-        <a class="btn" href="/simulator">🧪 Bot 模擬器</a>
+        <button class="btn" id="btn-refresh">🔄 [[refresh]]</button>
+        <a class="btn" href="/portal">🌐 [[account]]</a>
+        <a class="btn" href="/simulator">🧪 Bot [[simulator]]</a>
         <form method="post" action="/admin/logout" style="margin:0;">
-          <button type="submit" class="btn btn-danger">登出後台</button>
+          <button type="submit" class="btn btn-danger">[[signOutAdmin]]</button>
         </form>
       </div>
     </header>
@@ -521,29 +525,29 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <div class="kpi-grid" id="kpi-grid"></div>
 
     <nav class="tabs">
-      <button class="tab active" data-tab="users">👥 登入人員監控</button>
-      <button class="tab" data-tab="groups">🏷️ 群組與成員監控</button>
-      <button class="tab" data-tab="channels">🔌 LINE &amp; Slack 設定</button>
-      <button class="tab" data-tab="models">🧠 AI 模型與安全設定</button>
+      <button class="tab active" data-tab="users">👥 [[users]]</button>
+      <button class="tab" data-tab="groups">🏷️ [[groupTab]]</button>
+      <button class="tab" data-tab="channels">🔌 LINE &amp; Slack [[settings]]</button>
+      <button class="tab" data-tab="models">🧠 AI [[modelTab]]</button>
     </nav>
 
     <!-- Tab 1: Users -->
     <section class="section active" id="tab-users">
       <div class="panel">
         <div class="panel-head">
-          <h2>所有已註冊與跨平台綁定人員</h2>
-          <input type="text" id="user-search" placeholder="搜尋帳號、名稱、LINE/Slack ID…" style="max-width:280px;" />
+          <h2>[[registeredUsers]]</h2>
+          <input type="text" id="user-search" placeholder="[[search]]LINE/Slack ID…" style="max-width:280px;" />
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>使用者</th>
-                <th>已綁定聊天平台（LINE / Slack）</th>
-                <th>目前使用群組</th>
-                <th>所屬群組清單</th>
-                <th>建立時間</th>
-                <th>操作</th>
+                <th>[[user]]</th>
+                <th>[[platforms]] (LINE / Slack)</th>
+                <th>[[activeGroup]]</th>
+                <th>[[memberships]]</th>
+                <th>[[since]]</th>
+                <th>[[actions]]</th>
               </tr>
             </thead>
             <tbody id="users-tbody"></tbody>
@@ -556,31 +560,31 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <section class="section" id="tab-groups">
       <div class="panel">
         <div class="panel-head">
-          <h2>後台快速開新群組</h2>
+          <h2>[[newGroup]]</h2>
         </div>
         <form id="admin-create-group-form" class="inline-form">
-          <input type="text" id="new-group-name" required placeholder="群組名稱（例如：公司群）" style="max-width:220px;" />
+          <input type="text" id="new-group-name" required placeholder="[[groupPlaceholder]]" style="max-width:220px;" />
           <select id="new-group-mode" style="max-width:190px;">
             __OPTIONS__
           </select>
           <select id="new-group-owner" style="max-width:220px;"></select>
-          <button type="submit" class="btn btn-primary">＋ 建立群組</button>
+          <button type="submit" class="btn btn-primary">＋ [[makeGroup]]</button>
         </form>
       </div>
 
       <div class="panel">
         <div class="panel-head">
-          <h2>所有群組與成員總覽</h2>
+          <h2>[[allGroups]]</h2>
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>群組名稱 / ID</th>
-                <th>預設 Skill 模式</th>
-                <th>群組成員（可移除）</th>
-                <th>對話輪數</th>
-                <th>操作</th>
+                <th>[[groupName]] / ID</th>
+                <th>[[defaultMode]]</th>
+                <th>[[removable]]</th>
+                <th>[[turns]]</th>
+                <th>[[actions]]</th>
               </tr>
             </thead>
             <tbody id="groups-tbody"></tbody>
@@ -593,18 +597,18 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <section class="section" id="tab-channels">
       <div class="panel">
         <div class="panel-head">
-          <h2>🌐 伺服器對外網址與模擬器狀態</h2>
+          <h2>🌐 [[server]]</h2>
         </div>
         <div class="grid2">
           <div class="field">
-            <label>APP_BASE_URL（LINE / Slack Webhook 與登入連結使用的網址）</label>
-            <input type="text" id="cfg-app-base-url" placeholder="http://127.0.0.1:8000 或 https://your-domain.ngrok-free.app" />
+            <label>APP_BASE_URL (LINE / Slack Webhook [[webhooks]]</label>
+            <input type="text" id="cfg-app-base-url" placeholder="http://127.0.0.1:8000 [[or]] https://your-domain.ngrok-free.app" />
           </div>
           <div class="field">
-            <label>本機測試模擬器（由 ENABLE_SIMULATOR 設定）</label>
-            <select id="cfg-enable-simulator" disabled title="請在 .env 設定 ENABLE_SIMULATOR，僅限本機連線">
-              <option value="true">啟用（僅限本機）</option>
-              <option value="false">停用（正式上線建議關閉）</option>
+            <label>[[localSim]]</label>
+            <select id="cfg-enable-simulator" disabled title="[[simHint]]">
+              <option value="true">[[on]]</option>
+              <option value="false">[[off]]</option>
             </select>
           </div>
         </div>
@@ -613,60 +617,60 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       <div class="grid2">
         <div class="panel">
           <div class="panel-head">
-            <h2>💬 LINE Bot &amp; LINE Login 設定</h2>
-            <span class="badge line" id="line-status-badge">檢查中</span>
+            <h2>💬 LINE Bot &amp; LINE Login [[settings]]</h2>
+            <span class="badge line" id="line-status-badge">[[checking]]</span>
           </div>
-          <div class="url-box"><span>Webhook: <code id="url-line-webhook"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-line-webhook">複製</button></div>
-          <div class="url-box"><span>OAuth Callback: <code id="url-line-oauth"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-line-oauth">複製</button></div>
+          <div class="url-box"><span>Webhook: <code id="url-line-webhook"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-line-webhook">[[copy]]</button></div>
+          <div class="url-box"><span>OAuth Callback: <code id="url-line-oauth"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-line-oauth">[[copy]]</button></div>
 
           <div class="field">
-            <label><span>LINE Channel Secret（Messaging API）</span><span id="mask-line_channel_secret" class="muted"></span></label>
-            <input type="password" id="cfg-line_channel_secret" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <label><span>LINE Channel Secret (Messaging API)</span><span id="mask-line_channel_secret" class="muted"></span></label>
+            <input type="password" id="cfg-line_channel_secret" placeholder="[[keep]]" autocomplete="off" />
           </div>
           <div class="field">
             <label><span>LINE Channel Access Token</span><span id="mask-line_channel_access_token" class="muted"></span></label>
-            <input type="password" id="cfg-line_channel_access_token" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <input type="password" id="cfg-line_channel_access_token" placeholder="[[keep]]" autocomplete="off" />
           </div>
           <div class="field">
-            <label><span>LINE Login Channel ID（選填，OAuth 用）</span></label>
-            <input type="text" id="cfg-line_login_channel_id" placeholder="例如 2001234567" />
+            <label><span>LINE Login Channel ID[[optional]]</span></label>
+            <input type="text" id="cfg-line_login_channel_id" placeholder="[[example]] 2001234567" />
           </div>
           <div class="field">
             <label><span>LINE Login Channel Secret</span><span id="mask-line_login_channel_secret" class="muted"></span></label>
-            <input type="password" id="cfg-line_login_channel_secret" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <input type="password" id="cfg-line_login_channel_secret" placeholder="[[keep]]" autocomplete="off" />
           </div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h2>⚡ Slack App &amp; OAuth 設定</h2>
-            <span class="badge slack" id="slack-status-badge">檢查中</span>
+            <h2>⚡ Slack App &amp; OAuth [[settings]]</h2>
+            <span class="badge slack" id="slack-status-badge">[[checking]]</span>
           </div>
-          <div class="url-box"><span>Events API: <code id="url-slack-events"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-events">複製</button></div>
-          <div class="url-box"><span>Slash Commands: <code id="url-slack-cmd"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-cmd">複製</button></div>
-          <div class="url-box"><span>OAuth Callback: <code id="url-slack-oauth"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-oauth">複製</button></div>
+          <div class="url-box"><span>Events API: <code id="url-slack-events"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-events">[[copy]]</button></div>
+          <div class="url-box"><span>Slash Commands: <code id="url-slack-cmd"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-cmd">[[copy]]</button></div>
+          <div class="url-box"><span>OAuth Callback: <code id="url-slack-oauth"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-slack-oauth">[[copy]]</button></div>
 
           <div class="field">
             <label><span>Slack Signing Secret</span><span id="mask-slack_signing_secret" class="muted"></span></label>
-            <input type="password" id="cfg-slack_signing_secret" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <input type="password" id="cfg-slack_signing_secret" placeholder="[[keep]]" autocomplete="off" />
           </div>
           <div class="field">
             <label><span>Slack Bot Token (xoxb-...)</span><span id="mask-slack_bot_token" class="muted"></span></label>
-            <input type="password" id="cfg-slack_bot_token" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <input type="password" id="cfg-slack_bot_token" placeholder="[[keep]]" autocomplete="off" />
           </div>
           <div class="field">
-            <label><span>Slack Client ID（選填，OAuth 用）</span></label>
+            <label><span>Slack Client ID[[optional]]</span></label>
             <input type="text" id="cfg-slack_client_id" placeholder="Slack App Client ID" />
           </div>
           <div class="field">
             <label><span>Slack Client Secret</span><span id="mask-slack_client_secret" class="muted"></span></label>
-            <input type="password" id="cfg-slack_client_secret" placeholder="留空表示保留目前設定" autocomplete="off" />
+            <input type="password" id="cfg-slack_client_secret" placeholder="[[keep]]" autocomplete="off" />
           </div>
         </div>
       </div>
 
       <div style="display:flex; justify-content:flex-end;">
-        <button type="button" class="btn btn-primary" id="btn-save-channels">💾 儲存 LINE / Slack 與基本設定（立即生效）</button>
+        <button type="button" class="btn btn-primary" id="btn-save-channels">💾 [[saveConnections]]</button>
       </div>
     </section>
 
@@ -675,28 +679,28 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       <div class="grid2">
         <div class="panel">
           <div class="panel-head">
-            <h2>🧠 推理引擎與滑動記憶視窗</h2>
-            <button type="button" class="btn btn-sm" id="btn-test-ai">🧪 測試目前引擎</button>
+            <h2>🧠 [[engineWindow]]</h2>
+            <button type="button" class="btn btn-sm" id="btn-test-ai">🧪 [[testEngine]]</button>
           </div>
           <div class="field">
-            <label>目前啟用引擎 (AI_PROVIDER)</label>
+            <label>[[provider]] (AI_PROVIDER)</label>
             <select id="cfg-ai_provider">
-              <option value="demo">demo（離線模擬模式，免 API Key）</option>
-              <option value="gemini">gemini（Google Gemini Flash 雲端 API）</option>
-              <option value="groq">groq（Groq 高速雲端 API）</option>
+              <option value="demo">demo[[offline]] API Key)</option>
+              <option value="gemini">gemini (Google Gemini Flash [[cloud]] API)</option>
+              <option value="groq">groq (Groq [[fast]] API)</option>
             </select>
           </div>
           <div class="field">
-            <label>滑動視窗輪數（5 ~ 10 輪）</label>
+            <label>[[window]]</label>
             <input type="number" id="cfg-memory_window_size" min="5" max="10" value="8" />
           </div>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
           <div class="field">
             <label><span>Gemini API Key</span><span id="mask-gemini_api_key" class="muted"></span></label>
-            <input type="password" id="cfg-gemini_api_key" placeholder="AIza...（留空保留原值）" autocomplete="off" />
+            <input type="password" id="cfg-gemini_api_key" placeholder="AIza...[[unchanged]]" autocomplete="off" />
           </div>
           <div class="field">
-            <label>Gemini 模型名稱</label>
+            <label>Gemini [[model]]</label>
             <input type="text" id="cfg-gemini_model" list="gemini-model-list" />
             <datalist id="gemini-model-list">
               <option value="gemini-3.5-flash-lite"></option>
@@ -707,10 +711,10 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
           <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
           <div class="field">
             <label><span>Groq API Key</span><span id="mask-groq_api_key" class="muted"></span></label>
-            <input type="password" id="cfg-groq_api_key" placeholder="gsk_...（留空保留原值）" autocomplete="off" />
+            <input type="password" id="cfg-groq_api_key" placeholder="gsk_...[[unchanged]]" autocomplete="off" />
           </div>
           <div class="field">
-            <label>Groq 模型名稱</label>
+            <label>Groq [[model]]</label>
             <input type="text" id="cfg-groq_model" list="groq-model-list" />
             <datalist id="groq-model-list">
               <option value="llama-3.3-70b-versatile"></option>
@@ -718,25 +722,25 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
               <option value="llama-3.1-8b-instant"></option>
             </datalist>
           </div>
-          <button type="button" class="btn btn-primary" id="btn-save-models">💾 儲存模型設定（立即生效）</button>
+          <button type="button" class="btn btn-primary" id="btn-save-models">💾 [[saveModels]]</button>
           <div id="ai-test-result" class="muted" style="margin-top:12px;"></div>
         </div>
 
         <div class="panel">
           <div class="panel-head">
-            <h2>🔑 修改後台管理員密碼</h2>
+            <h2>🔑 [[change]]</h2>
           </div>
-          <p class="muted">密碼會以 PBKDF2-SHA256 雜湊後寫入 資料庫 <code>system_settings</code>，覆蓋 <code>.env</code> 的初始密碼。</p>
+          <p class="muted">[[hash]] <code>system_settings</code>[[override]] <code>.env</code> [[initial]]</p>
           <form id="admin-pwd-form">
             <div class="field">
-              <label>目前密碼</label>
+              <label>[[currentPassword]]</label>
               <input type="password" id="pwd-current" required />
             </div>
             <div class="field">
-              <label>新密碼（至少 10 碼）</label>
+              <label>[[newPassword]]</label>
               <input type="password" id="pwd-new" required minlength="10" />
             </div>
-            <button type="submit" class="btn btn-primary">更新管理員密碼</button>
+            <button type="submit" class="btn btn-primary">[[updatePassword]]</button>
           </form>
         </div>
       </div>
@@ -758,7 +762,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     }
     async function api(url, opts={}){
       const res = await fetch(url, { headers:{'Content-Type':'application/json'}, ...opts });
-      if(res.status === 401){ location.href = '/admin/login'; throw new Error('未登入'); }
+      if(res.status === 401){ location.href = '/admin/login'; throw new Error('[[notLoggedIn]]'); }
       const data = await res.json().catch(()=>({}));
       if(!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
       return data;
@@ -773,24 +777,24 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       });
       const tbody = document.getElementById('users-tbody');
       if(!filtered.length){
-        tbody.innerHTML = '<tr><td colspan="6" class="muted">尚無符合條件的登入人員</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">[[noResults]]</td></tr>';
         return;
       }
       tbody.innerHTML = filtered.map(u => {
         const idHtml = u.identities.length
-          ? u.identities.map(i => `<span class="badge ${esc(i.platform)}">${esc(i.platform.toUpperCase())}: ${esc(i.platform_user_id)} <button title="解除綁定" onclick="unlinkId('${esc(u.id)}', ${i.id})">×</button></span>`).join('')
-          : '<span class="muted">尚未綁定平台</span>';
+          ? u.identities.map(i => `<span class="badge ${esc(i.platform)}">${esc(i.platform.toUpperCase())}: ${esc(i.platform_user_id)} <button title="[[unlink]]" onclick="unlinkId('${esc(u.id)}', ${i.id})">×</button></span>`).join('')
+          : '<span class="muted">[[unbound]]</span>';
         const grpHtml = u.groups.length
           ? u.groups.map(g => `<span class="badge">${esc(g.name)} (${esc(g.role)})</span>`).join('')
-          : '<span class="muted">無</span>';
-        const activeStr = u.active_group_name ? `<strong>${esc(u.active_group_name)}</strong><br/><code>${esc(u.active_group_id)}</code>` : '<span class="muted">未選擇</span>';
+          : '<span class="muted">[[none]]</span>';
+        const activeStr = u.active_group_name ? `<strong>${esc(u.active_group_name)}</strong><br/><code>${esc(u.active_group_id)}</code>` : '<span class="muted">[[unset]]</span>';
         return `<tr>
           <td><strong>${esc(u.display_name)}</strong><div class="muted">@${esc(u.username)}</div></td>
           <td>${idHtml}</td>
           <td>${activeStr}</td>
           <td>${grpHtml}</td>
           <td class="muted">${esc(u.created_at.slice(0,16).replace('T',' '))}</td>
-          <td><button class="btn btn-sm btn-danger" onclick="deleteUser('${esc(u.id)}','${esc(u.username)}')">刪除</button></td>
+          <td><button class="btn btn-sm btn-danger" onclick="deleteUser('${esc(u.id)}','${esc(u.username)}')">[[delete]]</button></td>
         </tr>`;
       }).join('');
     }
@@ -798,18 +802,18 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     function renderGroups(groups, users){
       const ownerSel = document.getElementById('new-group-owner');
       ownerSel.innerHTML = users.length
-        ? users.map(u => `<option value="${esc(u.id)}">建立者：${esc(u.display_name)} (@${esc(u.username)})</option>`).join('')
-        : '<option value="">尚無使用者（請先於前台註冊）</option>';
+        ? users.map(u => `<option value="${esc(u.id)}">[[creator]]${esc(u.display_name)} (@${esc(u.username)})</option>`).join('')
+        : '<option value="">[[noUsers]]</option>';
 
       const tbody = document.getElementById('groups-tbody');
       if(!groups.length){
-        tbody.innerHTML = '<tr><td colspan="5" class="muted">尚未建立任何群組</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="5" class="muted">[[noGroups]]</td></tr>';
         return;
       }
       tbody.innerHTML = groups.map(g => {
         const memHtml = g.members.length
-          ? g.members.map(m => `<span class="badge">${esc(m.display_name)} (@${esc(m.username)}) · ${esc(m.role)} <button title="移出群組" onclick="removeMember('${esc(g.id)}','${esc(m.user_id)}')">×</button></span>`).join('')
-          : '<span class="muted">無成員</span>';
+          ? g.members.map(m => `<span class="badge">${esc(m.display_name)} (@${esc(m.username)}) · ${esc(m.role)} <button title="[[remove]]" onclick="removeMember('${esc(g.id)}','${esc(m.user_id)}')">×</button></span>`).join('')
+          : '<span class="muted">[[empty]]</span>';
         return `<tr>
           <td><strong>${esc(g.name)}</strong><div><code>${esc(g.id)}</code></div></td>
           <td>
@@ -818,8 +822,8 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             </select>
           </td>
           <td>${memHtml}</td>
-          <td><div class="muted" style="margin-top:4px;">累計 ${g.total_turns} 輪</div></td>
-          <td><button class="btn btn-sm btn-danger" data-name="${esc(g.name)}" onclick="deleteGroup('${esc(g.id)}', this.dataset.name)">刪除群組</button></td>
+          <td><div class="muted" style="margin-top:4px;">[[total]] ${g.total_turns} [[turn]]</div></td>
+          <td><button class="btn btn-sm btn-danger" data-name="${esc(g.name)}" onclick="deleteGroup('${esc(g.id)}', this.dataset.name)">[[deleteGroup]]</button></td>
         </tr>`;
       }).join('');
     }
@@ -830,11 +834,11 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       const s = data.stats;
       const pc = s.platform_counts || {};
       document.getElementById('kpi-grid').innerHTML = `
-        <div class="kpi"><div class="kpi-label">總登入帳號數</div><div class="kpi-val">${s.total_users}</div><div class="kpi-sub">跨平台統一帳號</div></div>
-        <div class="kpi"><div class="kpi-label">平台身份綁定</div><div class="kpi-val">${s.total_identities}</div><div class="kpi-sub">LINE ${pc.line||0} · Slack ${pc.slack||0}</div></div>
-        <div class="kpi"><div class="kpi-label">群組總數</div><div class="kpi-val">${s.total_groups}</div><div class="kpi-sub">公司群／自訂團體</div></div>
-        <div class="kpi"><div class="kpi-label">累計對話輪數</div><div class="kpi-val">${s.total_turns}</div><div class="kpi-sub">滑動視窗 ${s.memory_window_size} 輪</div></div>
-        <div class="kpi"><div class="kpi-label">目前 AI 引擎</div><div class="kpi-val" style="font-size:20px;text-transform:uppercase;">${esc(s.ai_provider)}</div><div class="kpi-sub">即時熱切換</div></div>
+        <div class="kpi"><div class="kpi-label">[[userCount]]</div><div class="kpi-val">${s.total_users}</div><div class="kpi-sub">[[unified]]</div></div>
+        <div class="kpi"><div class="kpi-label">[[linkedCount]]</div><div class="kpi-val">${s.total_identities}</div><div class="kpi-sub">LINE ${pc.line||0} · Slack ${pc.slack||0}</div></div>
+        <div class="kpi"><div class="kpi-label">[[groupCount]]</div><div class="kpi-val">${s.total_groups}</div><div class="kpi-sub">[[custom]]</div></div>
+        <div class="kpi"><div class="kpi-label">[[messages]]</div><div class="kpi-val">${s.total_turns}</div><div class="kpi-sub">[[recent]] ${s.memory_window_size} [[turn]]</div></div>
+        <div class="kpi"><div class="kpi-label">[[engine]]</div><div class="kpi-val" style="font-size:20px;text-transform:uppercase;">${esc(s.ai_provider)}</div><div class="kpi-sub">[[live]]</div></div>
       `;
       renderUsers(data.users);
       renderGroups(data.groups, data.users);
@@ -853,8 +857,8 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       const el = document.getElementById(`mask-${key}`);
       if(!el) return;
       el.innerHTML = obj?.configured
-        ? `<span class="badge ok">已設定 ${esc(obj.masked)}</span>`
-        : '<span class="badge warn">未設定</span>';
+        ? `<span class="badge ok">[[set]] ${esc(obj.masked)}</span>`
+        : '<span class="badge warn">[[notSet]]</span>';
     }
 
     async function loadSettings(){
@@ -877,47 +881,47 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       });
 
       const lineReady = cfg.line_channel_secret?.configured && cfg.line_channel_access_token?.configured;
-      document.getElementById('line-status-badge').textContent = lineReady ? '● Bot 已就緒' : '○ 待填入憑證';
+      document.getElementById('line-status-badge').textContent = lineReady ? '● Bot [[ready]]' : '○ [[missingKeys]]';
       const slackReady = cfg.slack_signing_secret?.configured && cfg.slack_bot_token?.configured;
-      document.getElementById('slack-status-badge').textContent = slackReady ? '● App 已就緒' : '○ 待填入憑證';
+      document.getElementById('slack-status-badge').textContent = slackReady ? '● App [[ready]]' : '○ [[missingKeys]]';
       updateWebhookUrls(cfg.app_base_url);
     }
 
     async function unlinkId(userId, identityId){
-      if(!confirm('確定要解除該平台的登入綁定？')) return;
+      if(!confirm('[[askUnlink]]')) return;
       try {
         await api(`/admin/api/users/${userId}/identities/${identityId}`, { method:'DELETE' });
-        showToast('已解除該平台綁定');
+        showToast('[[unlinkedOk]]');
         await loadOverview();
       } catch(e){ showToast(e.message, true); }
     }
     async function deleteUser(userId, username){
-      if(!confirm(`確定刪除帳號 @${username} 及其綁定資料？`)) return;
+      if(!confirm(`[[askDelete]] @${username} [[deleteLinks]]`)) return;
       try {
         await api(`/admin/api/users/${userId}`, { method:'DELETE' });
-        showToast(`已刪除 @${username}`);
+        showToast(`[[deleted]] @${username}`);
         await loadOverview();
       } catch(e){ showToast(e.message, true); }
     }
     async function changeGroupMode(groupId, mode){
       try {
         await api(`/admin/api/groups/${groupId}`, { method:'PATCH', body:JSON.stringify({ default_mode: mode }) });
-        showToast(`已將群組模式更新為 ${mode}`);
+        showToast(`[[modeChanged]] ${mode}`);
       } catch(e){ showToast(e.message, true); }
     }
     async function removeMember(groupId, userId){
-      if(!confirm('確定將此成員移出群組？')) return;
+      if(!confirm('[[askRemove]]')) return;
       try {
         await api(`/admin/api/groups/${groupId}/members/${userId}`, { method:'DELETE' });
-        showToast('已移出成員');
+        showToast('[[removedMember]]');
         await loadOverview();
       } catch(e){ showToast(e.message, true); }
     }
     async function deleteGroup(groupId, name){
-      if(!confirm(`確定刪除群組「${name}」及其所有對話紀錄？`)) return;
+      if(!confirm(`[[askDeleteGroup]] “${name}[[deleteHistory]]`)) return;
       try {
         await api(`/admin/api/groups/${groupId}`, { method:'DELETE' });
-        showToast(`已刪除群組「${name}」`);
+        showToast(`[[groupDeleted]] “${name}”`);
         await loadOverview();
       } catch(e){ showToast(e.message, true); }
     }
@@ -936,7 +940,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     });
     document.getElementById('btn-refresh').onclick = async () => {
       await Promise.all([loadOverview(), loadSettings()]);
-      showToast('資料已同步更新');
+      showToast('[[updated]]');
     };
     document.getElementById('cfg-app-base-url').addEventListener('input', e => updateWebhookUrls(e.target.value));
 
@@ -944,14 +948,14 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       btn.onclick = async () => {
         const txt = document.getElementById(btn.dataset.copyTarget).textContent;
         await navigator.clipboard.writeText(txt);
-        showToast(`已複製：${txt}`);
+        showToast(`[[copiedValue]]${txt}`);
       };
     });
 
     document.getElementById('admin-create-group-form').onsubmit = async e => {
       e.preventDefault();
       const ownerId = document.getElementById('new-group-owner').value;
-      if(!ownerId){ showToast('請先至少有一個註冊使用者', true); return; }
+      if(!ownerId){ showToast('[[needUser]]', true); return; }
       try {
         await api('/admin/api/groups', {
           method:'POST',
@@ -962,7 +966,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
           })
         });
         document.getElementById('new-group-name').value = '';
-        showToast('群組建立成功！');
+        showToast('[[createdOk]]');
         await loadOverview();
       } catch(err){ showToast(err.message, true); }
     };
@@ -985,7 +989,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             }
           })
         });
-        showToast('LINE / Slack 設定已寫入 資料庫 並即時生效！');
+        showToast('LINE / Slack [[saved]]');
         await loadSettings();
       } catch(err){ showToast(err.message, true); }
     };
@@ -1005,17 +1009,17 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             }
           })
         });
-        showToast('AI 模型與視窗設定已儲存並立即生效！');
+        showToast('AI [[modelsSaved]]');
         await Promise.all([loadSettings(), loadOverview()]);
       } catch(err){ showToast(err.message, true); }
     };
 
     document.getElementById('btn-test-ai').onclick = async () => {
       const box = document.getElementById('ai-test-result');
-      box.textContent = '⏳ 正在測試推論引擎…';
+      box.textContent = '⏳ [[testing]]';
       try {
         const res = await api('/admin/api/settings/test-ai', { method:'POST' });
-        box.innerHTML = `<span class="badge ok">✓ ${esc(res.model_label)} (${res.latency_ms}ms)</span><div style="margin-top:6px;color:#e2e8f0;">📌 字面重點：${esc(res.truth)}</div>`;
+        box.innerHTML = `<span class="badge ok">✓ ${esc(res.model_label)} (${res.latency_ms}ms)</span><div style="margin-top:6px;color:#e2e8f0;">📌 [[literal]]${esc(res.truth)}</div>`;
       } catch(err){
         box.innerHTML = `<span style="color:var(--err);">❌ ${esc(err.message)}</span>`;
       }
@@ -1033,7 +1037,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
         });
         document.getElementById('pwd-current').value = '';
         document.getElementById('pwd-new').value = '';
-        showToast('管理員密碼已更新！');
+        showToast('[[passwordUpdated]]');
       } catch(err){ showToast(err.message, true); }
     };
 

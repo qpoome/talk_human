@@ -1,0 +1,29 @@
+{
+  "name": {
+    "message": "Talk Human"
+  },
+  "description": {
+    "message": "Rewrite a message, explore what it might mean, or see a calmer version on the page offline."
+  },
+  "open": {
+    "message": "Open Talk Human"
+  },
+  "panel": {
+    "message": "Open in Talk Human"
+  },
+  "overlay": {
+    "message": "Show calmer version here (offline)"
+  },
+  "size": {
+    "message": "Select 1–1,500 characters."
+  },
+  "blank": {
+    "message": "Select a passage with text."
+  },
+  "close": {
+    "message": "Close"
+  },
+  "heading": {
+    "message": "Talk Human · Offline preview"
+  }
+}

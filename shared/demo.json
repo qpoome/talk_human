@@ -1,5 +1,5 @@
 {
-  "boundary": "(?:不要|別|不必|不用|不想|不願意|拒絕|不方便|不打算|不希望)(?:再|來|你|跟你|和你|跟我|跟他|去|主動|單獨|繼續|約我|一起|一起去|出來|跟我再){0,3}(?:見面|聯絡|聯繫|約|找我|打擾|聊天|談了|交往|赴約|傳訊|傳給我|碰我|接觸|追我|打給我|出去|接我|過來|來了)|我想(?:自己|一個人)(?:休息|靜靜|待)|到此為止|我拒絕|請停止|不想見你|不想跟你出去|別再問|不要聯絡|別聯絡|不要再來|leave me alone|(?:do not|don't|stop) (?:contact|text|call|ask|messag|see)|don't want to (?:meet|see you|go out)",
+  "boundary": "(?:不要|別|不必|不用|不想|不願意|拒絕|不方便|不打算|不希望)(?:再|來|你|跟你|和你|跟我|跟他|去|主動|單獨|繼續|約我|一起|一起去|出來|跟我再){0,3}(?:見面|聯絡|聯繫|約|找我|打擾|聊天|談了|交往|赴約|傳訊|傳給我|碰我|接觸|追我|打給我|出去|接我|過來|來了)|我想(?:自己|一個人)(?:休息|靜靜|待)|到此為止|我拒絕|請停止|不想見你|不想跟你出去|別再問|不要聯絡|別聯絡|不要再來|\\b(?:leave me alone|(?:please )?stop (?:contacting|texting|calling|messaging|asking|bothering)|(?:do not|don['’]?t|never) (?:contact|text|call|ask|message|touch|visit|come over|see|bother|invite|reach out)|(?:do not|don['’]?t) (?:want to|wanna) (?:meet|see you|go out|talk|date|hang out)|i need (?:some )?space|i['’]?m not interested|no means no|no thanks|no thank you)\\b|^\\s*(?:no(?:[,\\s]+(?:thanks|thank you))?|stop|不要|不行|我不願意|我沒興趣)[.。！!]*\\s*$|\\b(?:no,\\s*(?:thanks|thank you)|(?:stop|quit) (?:freaking |fucking |repeatedly )?(?:calling|texting|messaging|contacting|asking) me|(?:i['’]?d rather not|i don['’]?t want to) (?:go|come|join|play|meet|see|talk|date|hang out))\\b",
   "refusal": {
     "truth": "對方已表達界線或希望保有空間，請尊重原話。",
     "core_intent": "這句話沒有要你反向解讀的依據。不要繼續施壓，若對方要求停止聯絡，就不必回覆。",
@@ -66,14 +66,23 @@
       "退款",
       "退貨",
       "消費者",
-      "客訴"
+      "客訴",
+      "refund",
+      "customer service",
+      "return policy",
+      "complaint"
     ],
     "family": [
       "爸爸",
       "媽媽",
       "家人",
       "長輩",
-      "家事"
+      "家事",
+      "mom",
+      "dad",
+      "family",
+      "thanksgiving",
+      "chores"
     ],
     "workplace": [
       "交付",
@@ -93,7 +102,23 @@
       "同事",
       "急件",
       "報告",
-      "KPI"
+      "KPI",
+      "deadline",
+      "work",
+      "client",
+      "project",
+      "manager",
+      "presentation",
+      "meeting",
+      "report",
+      "deck",
+      "slides",
+      "eod",
+      "kpi",
+      "scope",
+      "coworker",
+      "email",
+      "quick favor"
     ],
     "dating": [
       "曖昧",
@@ -101,7 +126,13 @@
       "喜歡你",
       "約會",
       "交往",
-      "愛你"
+      "愛你",
+      "date night",
+      "miss you",
+      "like you",
+      "dating",
+      "love you",
+      "go out with me"
     ],
     "friends": [
       "聚餐",
@@ -110,33 +141,64 @@
       "分帳",
       "朋友",
       "晚餐",
-      "揪團"
+      "揪團",
+      "dinner",
+      "pizza",
+      "tacos",
+      "friends",
+      "split the bill",
+      "hang out"
     ]
   },
   "cases": [
     {
-      "pattern": "開心就好|隨便|都可以|你決定",
+      "id": "choice",
+      "pattern": "開心就好|隨便|都可以|你決定|\\b(?:whatever|anything works|you pick|up to you|i don[’']?t care)\\b",
       "truth": "對方把選擇交給你，還沒說自己的偏好。",
       "intent": "可能真的都可以，也可能暫時不想決定。單憑這句話無法確認是不是反話。",
       "reply": "我也想聽聽你的想法，有沒有你比較喜歡的？"
     },
     {
-      "pattern": "最後一場|最後一局",
+      "id": "game",
+      "pattern": "最後一場|最後一局|\\b(?:one more|last|final) (?:game|match|round)\\b",
       "truth": "對方說正在進行的是最後一場。",
       "intent": "可能想先把這場結束，還沒有說明確切結束時間。",
       "reply": "好，那我們等這場結束再聊？"
     },
     {
-      "pattern": "順手|很簡單|幫我一下",
+      "id": "favor",
+      "pattern": "順手|很簡單|幫我一下|\\b(?:quick favor|real quick|five minutes|easy fix|tiny ask)\\b",
       "truth": "對方提出協助請求，形容事情不複雜。",
       "intent": "實際要花多久還不確定。你可以先了解工作範圍再決定。",
       "reply": "你想請我幫忙哪個部分？我先看看時間。"
     },
     {
-      "pattern": "你要一起嗎|要不要一起|一起去嗎",
+      "id": "invite",
+      "pattern": "你要一起嗎|要不要一起|一起去嗎|\\b(?:want to join|wanna come|come with me|want to come)\\b",
       "truth": "對方在詢問你是否願意一起參加。",
       "intent": "這是邀請，無法單靠這句話判斷好感。",
       "reply": "你打算什麼時候去？"
+    },
+    {
+      "id": "followup",
+      "truth": "對方跟進先前談過的事。",
+      "intent": "可能在等進度或決定，單看措辭無法確定他是否不耐煩。",
+      "reply": "你需要我確認哪個部分？",
+      "pattern": "如前封信|上封信|跟進一下|\\b(?:per my last email|circl(?:e|ing) back|follow(?:ing)? up)\\b"
+    },
+    {
+      "id": "fine",
+      "truth": "對方說自己沒事。",
+      "intent": "可能在讓你放心，也可能想結束話題，先按字面理解。",
+      "reply": "好，謝謝你跟我說。",
+      "pattern": "沒事|沒關係|我很好|\\b(?:i[’']?m fine|it[’']?s fine|no worries|all good)\\b"
+    },
+    {
+      "id": "sometime",
+      "truth": "對方提到有空時想再見面，還沒有約時間。",
+      "intent": "可能是客套，也可能真的想約。看看彼此有沒有興趣，再確認時間。",
+      "reply": "好啊，你哪天比較方便？",
+      "pattern": "改天約|有空約|下次再約|\\b(?:grab (?:coffee|lunch|a drink) sometime|we should (?:totally )?(?:hang out|catch up) sometime)\\b"
     }
   ]
 }

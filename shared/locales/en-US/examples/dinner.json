@@ -1,0 +1,13 @@
+{
+  "title": "The dinner veto",
+  "lines": [
+    {
+      "raw": "You said “anything.” I named six places. You vetoed all six. What do you want for dinner?!",
+      "neutral": "None of those six places worked. What would you like for dinner?"
+    },
+    {
+      "raw": "I said no tacos. You sent me six taco places.",
+      "neutral": "I’d like something other than tacos. All six places serve tacos."
+    }
+  ]
+}

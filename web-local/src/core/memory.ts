@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import type { AnalysisOutput, MemoryTurn, SpeakerRole } from '../types';
 
 const STORAGE_KEY = 'talk-human:memory:v1';
@@ -100,20 +101,20 @@ export class SlidingWindowMemory {
   } {
     const windowTurns = this.turns.filter((t) => t.id !== excludeTurnId).slice(-this.windowSize);
     const historyLines = windowTurns.map((turn, index) => {
-      const label = turn.speaker === 'other' ? '對方' : '我方';
+      const label = turn.speaker === 'other' ? t('them') : t('mySide');
       return `${index + 1}. [${label}] ${turn.text}`;
     });
 
     const historySection =
       historyLines.length > 0
         ? historyLines.join('\n')
-        : '（無先前對話紀錄，這是本輪第一則訊息）';
+        : t('firstMessage');
 
     const prompt = [
-      `## 短期記憶上下文（滑動視窗：最近 ${windowTurns.length}/${this.windowSize} 輪）`,
+      t('recent', {used: windowTurns.length, max: this.windowSize}),
       historySection,
       '',
-      '## 最新收到、需要解析的對方訊息',
+      t('latest'),
       latestMessage.trim(),
     ].join('\n');
 

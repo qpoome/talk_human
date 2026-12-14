@@ -31,3 +31,10 @@ python -m pytest -q
 ```
 
 PR 請描述新增的情境，附一組預期結果。若改了介面，請用虛構資料截圖。請勿提交 .env、API Key 或真實對話紀錄。
+
+## 在地化與笑點
+
+- 網頁和側欄用 `ui.json`，Bot 訊息用 `bot.json`，帳號入口、模擬器與後台用 `web.json`。請同步更新 [繁中](shared/locales/zh-TW) 與 [英文](shared/locales/en-US) 的鍵名和替換參數。部分介面字串會嵌入 HTML 和 JavaScript，請使用純文字，避免程式碼、引號或標籤。Chrome 的右鍵選單另用 [Chrome 語系檔](chrome-ext/public/_locales)。
+- 英文版的例句、語氣、情境與提示放在 [en-US](shared/locales/en-US)。同一情境用相同檔名，台詞可以依文化重寫。繁中替換規則比對字串，英文規則為不分大小寫的正規表示式。
+- [共用離線規則](shared/demo.json) 的 `keywords`、`boundary` 和 `cases[].pattern` 會比對兩種語言。新增解讀時，請在 [英文解讀](shared/locales/en-US/demo.json) 補上同一個 `id`。網頁、擴充功能與 Bot 依輸出語言選用相應文字。
+- [旁白笑點](shared/humor.json) 依序匹配 `topics`，先命中的優先。每組用同一個跨語言的 `pattern`，再分別寫台式和美式笑點。用 JavaScript 和 Python 都支援的正規表示式，避免複雜巢狀重複匹配。界線判斷優先，吐槽情境就好。
