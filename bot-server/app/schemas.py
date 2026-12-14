@@ -55,7 +55,7 @@ class AnalysisOutput(BaseModel):
 
 
 class SimulateRequest(BaseModel):
-    platform: Literal["line", "slack", "telegram"] = "line"
+    platform: Literal["line", "slack", "telegram", "messenger"] = "line"
     platform_user_id: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=4000)
 

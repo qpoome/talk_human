@@ -2,6 +2,8 @@
 import httpx
 
 from ..config import Settings
+from .messenger import send_messenger
+from .telegram import send_telegram
 
 
 class PrivateDelivery:
@@ -10,6 +12,12 @@ class PrivateDelivery:
 
     async def __call__(self, platform: str, address: str, text: str) -> bool:
         try:
+            if platform == "telegram":
+                if not address.isascii() or not address.isdecimal() or int(address) <= 0:
+                    return False
+                return await send_telegram(self.settings.telegram_bot_token.strip(), int(address), text)
+            if platform == "messenger":
+                return await send_messenger(self.settings, address, text, relay=True)
             async with httpx.AsyncClient(timeout=10.0) as client:
                 if platform == "line" and self.settings.line_channel_access_token.strip():
                     res = await client.post(

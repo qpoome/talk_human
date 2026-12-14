@@ -107,10 +107,12 @@ def build_help_text(is_logged_in: bool) -> str:
             tr("help.invite"),
             tr("help.preview"),
             tr("help.cancel"),
+            tr("peace.private"),
             tr("help.rewrite"),
             "",
             tr("help.narrator"),
             tr("help.roast"),
+            tr("peace.public"),
             "",
             "• /roast --en 最後一場 · /roast --zh one last game",
             tr("help.reading"),
@@ -138,7 +140,7 @@ def build_help_text(is_logged_in: bool) -> str:
 
 
 class BotCommandRouter:
-    """Platform-agnostic command handler shared by LINE, Slack and the simulator."""
+    """Platform-agnostic command handler shared by all bots and the simulator."""
 
     def __init__(self, settings: Settings, engine: HybridEngine, deliver: Delivery | None = None) -> None:
         self.settings = settings
@@ -262,7 +264,7 @@ class BotCommandRouter:
             auth_service.unlink_platform_identity(db, platform, platform_user_id)
             return tr("account.unlinked", platform.upper())
 
-        if cmd in {"/pair", "/unpair", "/relay", "/send", "/cancel"}:
+        if cmd in {"/pair", "/unpair", "/relay", "/send", "/cancel", "/today"}:
             return await handle_relay(db, self.engine, user, platform, platform_user_id, cmd, rest, self.deliver)
 
         if cmd in PUBLIC_COMMANDS:

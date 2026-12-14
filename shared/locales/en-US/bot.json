@@ -12,7 +12,7 @@
   "brief.remember": "💡 Log your reply with /me {0} your reply",
   "help.title": "🗣️ Talk Human",
   "help.signin": "Sign in to get started.",
-  "help.login": "• /login — Get your link to sign in or create an account for LINE and Slack.",
+  "help.login": "• /login — Get a link to sign in or create your cross-platform account.",
   "help.bind": "• /bind <code> — Link your account with a code from the website.",
   "help.start": "Once signed in, invite someone with /pair invite or create a group and try /message Alex Hey, got a minute?",
   "help.commands": "🗣️ Talk Human commands",
@@ -44,7 +44,7 @@
   "account.signedOut": "🔒 You’re not signed in on {0}.",
   "account.link": "Sign in or create an account with this private link. It expires in 10 minutes.",
   "account.bind": "Already signed in online? Send /bind <code> with your code from the website.",
-  "account.sync": "Link the same account to LINE and Slack to share your groups and conversation history.",
+  "account.sync": "Link LINE, Slack, Telegram and Messenger to one account to share groups and conversation history.",
   "chat.private": "Please use a direct message for private commands.",
   "chat.login": "DM the bot to sign in first.",
   "chat.empty": "Enter a command or type /help.",
@@ -176,5 +176,12 @@
   "error.chat": "⚠️ Couldn’t process the message. Please try again later.",
   "error.parse": "⚠️ Couldn’t read the message. Please try again later.",
   "error.wait": "⏳ Working on your request…",
-  "error.command": "⚠️ Couldn’t process the command. Please try again later."
+  "error.command": "⚠️ Couldn’t process the command. Please try again later.",
+  "peace.private": "• /today shows your daily peace saves in private.",
+  "peace.public": "• /peace <message> scores wording. /popcorn first line | second line gets commentary.\n• /office Quick favor · /culture Let’s grab coffee sometime. Add --zh or --en for a different voice.",
+  "peace.score": "World peace index {0}/100 · {1}\nA playful estimate based on wording and punctuation.",
+  "peace.change": "World peace index {0} → {1} (just for fun)",
+  "peace.today": "🏆 Today’s peace saves · {0}\nCounts your confirmed relays that improved the score. Resets at midnight in Taipei.",
+  "peace.popcornUsage": "Give me both lines, e.g. /popcorn You pick | No tacos",
+  "relay.messengerExpired": "Nothing sent. Ask the recipient to message the Facebook Page again to reopen the 24-hour window. Retry /send if your preview is still valid."
 }

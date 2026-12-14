@@ -1,3 +1,4 @@
+import { decode, peaceScore, popcorn, scoreLabel } from '../web-local/src/core/peace';
 import { languages, locale, roast, setLocale, t } from '../web-local/src/core/i18n';
 import { rewrite, getStyles } from '../web-local/src/core/relay';
 import { analyzeConversation, GEMINI_MODELS, GROQ_MODELS } from '../web-local/src/core/engine';
@@ -77,6 +78,23 @@ get('form').onsubmit = async event => {
     return;
   }
   get('result').removeAttribute('lang');
+  if (['office', 'culture', 'popcorn', 'peaceTitle'].includes(action)) {
+    get('title').textContent = t(action);
+    let text;
+    if (action === 'peaceTitle') {
+      const score = peaceScore(input);
+      text = score === null ? t('peaceSpace') : score + '/100 · ' + scoreLabel(score) + t('entertainment');
+    } else if (action === 'popcorn') {
+      const lines = input.split(/[|｜\n]/).map(line => line.trim());
+      text = lines.length === 2 && lines.every(Boolean) ? popcorn(...lines) : t('popcornFormat');
+    } else {
+      text = decode(action, input).map(item => item.title + '\n' + item.body).join('\n\n');
+      if (action === 'culture') text += '\n\n' + t('lensDisclaimer');
+    }
+    get('result').textContent = text;
+    section.hidden = false;
+    return;
+  }
   const turn = revision;
   const config = {
     provider: provider.value, geminiApiKey: get('key').value, groqApiKey: get('key').value,

@@ -21,7 +21,7 @@ from ..core.security import (
     verify_session_cookie,
 )
 from ..services import auth_service
-from ..services.narrator import PUBLIC_COMMANDS, public_text
+from ..services.narrator import LOCAL_COMMANDS, PUBLIC_COMMANDS, public_text
 from ..services.command_router import BotCommandRouter, reply_locale
 from ..web.portal import SESSION_COOKIE
 
@@ -48,8 +48,9 @@ def is_valid_slack_response_url(url: str) -> bool:
 
 
 def _is_slow_ai_command(text: str) -> bool:
+    commands = (PUBLIC_COMMANDS - LOCAL_COMMANDS) | {"/message", "/msg", "/relay", "/rewrite", "/send"}
     lower = text.strip().lower()
-    return bool(lower) and lower.split()[0] in PUBLIC_COMMANDS | {"/message", "/msg", "/relay", "/rewrite", "/send"}
+    return bool(lower) and lower.split()[0] in commands
 
 
 def verify_slack_signature(

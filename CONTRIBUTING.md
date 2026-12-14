@@ -38,3 +38,5 @@ PR 請描述新增的情境，附一組預期結果。若改了介面，請用�
 - 英文版的例句、語氣、情境與提示放在 [en-US](shared/locales/en-US)。同一情境用相同檔名，台詞可以依文化重寫。繁中替換規則比對字串，英文規則為不分大小寫的正規表示式。
 - [共用離線規則](shared/demo.json) 的 `keywords`、`boundary` 和 `cases[].pattern` 會比對兩種語言。新增解讀時，請在 [英文解讀](shared/locales/en-US/demo.json) 補上同一個 `id`。網頁、擴充功能與 Bot 依輸出語言選用相應文字。
 - [旁白笑點](shared/humor.json) 依序匹配 `topics`，先命中的優先。每組用同一個跨語言的 `pattern`，再分別寫台式和美式笑點。用 JavaScript 和 Python 都支援的正規表示式，避免複雜巢狀重複匹配。界線判斷優先，吐槽情境就好。
+
+- 在 [peace.json](shared/peace.json) 投稿職場或文化例句。每組有一個跨語言的 `pattern`，以及兩種語言的 `example`、`first`、`second`、`reply`。文化解讀請保留個人和情境差異。`spectator` 的 `a` 與 `b` 必須分別符合兩位說話者，不限先後。新增規則後請跑雙端測試。

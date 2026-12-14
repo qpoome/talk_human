@@ -29,14 +29,17 @@ def main() -> None:
             gemini_api_key="", groq_api_key="", line_channel_secret="", line_channel_access_token="",
             line_login_channel_id="", line_login_channel_secret="", slack_signing_secret="",
             slack_bot_token="", slack_client_id="", slack_client_secret="",
+            telegram_bot_username="", telegram_bot_token="", telegram_webhook_secret="",
+            messenger_page_id="", messenger_page_access_token="", messenger_app_secret="", messenger_verify_token="",
         )
         app = create_app(settings)
         init_tables(app.state.db_engine)
         with app.state.session_factory() as db:
             for name in ("alice", "bob"):
                 account = auth_service.register_user(db, name, name, secrets.token_urlsafe(24))
-                auth_service.link_platform_identity(db, account, "line", f"U_line_{name}_001")
-        print(f"{base}/simulator  ·  LINE  ·  U_line_alice_001 / U_line_bob_001")
+                for platform in ("line", "slack", "telegram", "messenger"):
+                    auth_service.link_platform_identity(db, account, platform, f"U_{platform}_{name}_001")
+        print(f"{base}/simulator  ·  LINE / Slack / Telegram / Messenger  ·  Alice / Bob")
         uvicorn.run(app, host="127.0.0.1", port=port, proxy_headers=False)
 
 

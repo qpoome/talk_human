@@ -1,3 +1,4 @@
+import { mountDecoders, type DecoderState } from './ui/decoders';
 import './style.css';
 import './relay.css';
 import { languages, locale, setLocale, t, type Locale } from './core/i18n';
@@ -87,6 +88,7 @@ let composerSpeaker: SpeakerRole = 'other';
 let activeOutput: AnalysisOutput | null = null;
 let selectedTurnId: string | null = null;
 let isRunning = false;
+const decoderState: DecoderState = {mode: 'office', drafts: {}};
 let activeDrawerTab: SkillKey | 'schema' = 'workplace';
 
 // Restore latest saved analysis if any
@@ -121,6 +123,7 @@ function buildShellHtml(): string {
         <nav aria-label="${t('nav')}">
           <button data-page="relay">${icon('swap')}${t('relay')}</button>
           <button data-page="analysis">${icon('bubble')}${t('analysis')}</button>
+          <button data-page="decoders">${icon('book')}${t('lensNav')}</button>
         </nav>
         <div class="preferences">
           <select id="language" aria-label="${t('language')}">
@@ -131,6 +134,7 @@ function buildShellHtml(): string {
       </header>
 
       <main id="relay"></main>
+      <main id="decoders" hidden></main>
       <main id="analysis" hidden>
         <div class="topbar-controls">
           <label>${t('scene')}
@@ -262,7 +266,8 @@ function buildShellHtml(): string {
   `;
 }
 
-function mountApp(root: HTMLElement, page = location.hash === '#analysis' ? 'analysis' : 'relay',
+let refreshTally: () => void;
+function mountApp(root: HTMLElement, page = ['#analysis', '#decoders'].includes(location.hash) ? location.hash.slice(1) : 'relay',
   thread = '1', draft = '', savedRelay?: RelaySnapshot) {
   document.documentElement.lang = locale;
   document.title = t('title');
@@ -274,15 +279,25 @@ function mountApp(root: HTMLElement, page = location.hash === '#analysis' ? 'ana
   const room = document.querySelector<HTMLElement>('#relay')!;
   const analysis = document.querySelector<HTMLElement>('#analysis')!;
   const relay = mountRelay(room, config, savedRelay);
+  refreshTally = relay.refreshScore;
+  const decoderPage = document.querySelector<HTMLElement>('#decoders')!;
+  const decoders = mountDecoders(decoderPage, relay.lastLine, decoderState);
   const settings = document.querySelector<HTMLDialogElement>('#settings')!;
   document.querySelector<HTMLButtonElement>('#settings-open')!.onclick = () => settings.showModal();
   const pages = document.querySelectorAll<HTMLButtonElement>('[data-page]');
   function showPage(page: string) {
     pages.forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.page === page)));
     room.hidden = page !== 'relay';
-    analysis.hidden = !room.hidden;
+    analysis.hidden = page !== 'analysis';
+    decoderPage.hidden = page !== 'decoders';
+    if (!decoderPage.hidden) decoders.refresh();
+    if (!room.hidden) relay.refreshScore();
   }
-  pages.forEach(btn => btn.onclick = () => showPage(btn.dataset.page!));
+  pages.forEach(btn => btn.onclick = () => {
+    page = btn.dataset.page!;
+    history.replaceState(null, '', location.pathname + location.search + (page === 'relay' ? '' : '#' + page));
+    showPage(page);
+  });
   showPage(page);
 
   // Element References
@@ -786,7 +801,7 @@ function mountApp(root: HTMLElement, page = location.hash === '#analysis' ? 'ana
     }
     const snapshot = relay.snapshot();
     setLocale(language.value as Locale);
-    mountApp(root, room.hidden ? 'analysis' : 'relay', threadSelect.value, messageInputEl.value, snapshot);
+    mountApp(root, page, threadSelect.value, messageInputEl.value, snapshot);
   };
   threadSelect.value = thread;
   modeSelect.value = currentMode;
@@ -798,5 +813,13 @@ function mountApp(root: HTMLElement, page = location.hash === '#analysis' ? 'ana
   syncMemoryUI();
   syncBriefingUI();
 }
+
+// Refresh the daily tally on a date change or after a save in another tab.
+function updateDay() {
+  if (!document.hidden) refreshTally();
+}
+window.addEventListener('storage', updateDay);
+document.addEventListener('visibilitychange', updateDay);
+window.setInterval(updateDay, 60000);
 
 mountApp(appRoot);

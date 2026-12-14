@@ -358,3 +358,86 @@ def test_catalogs_and_context_isolation(settings):
     english, chinese = asyncio.run(both())
     assert "American English" in english and not re.search("[一-鿿]", english)
     assert "繁體中文" in chinese and current_locale() == ZH
+
+
+def test_local_decoders_use_shared_phrases_in_both_languages(chats, monkeypatch):
+    from app.core.i18n import using_locale
+    from app.services.narrator import public_text
+
+    cmd, sent, db, router = chats
+    router.engine.settings.ai_provider = "groq"
+    router.engine.settings.groq_api_key = "unit-test"
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("Offline tools must not call a provider")
+
+    monkeypatch.setattr(router.engine, "_call_provider", unexpected)
+    tools = router.engine.skills.peace
+    for mode in ("office", "culture"):
+        for topic in tools.data[mode]:
+            for lang in ("zh-TW", "en-US"):
+                with using_locale(lang):
+                    for source in ("zh-TW", "en-US"):
+                        text = topic[source]["example"]
+                        assert topic[lang]["reply"] in tools.decode(mode, text)
+    assert "哪一段" in cmd("alice", "/office 你再想想")
+    assert "In Taiwan" in cmd("alice", "/culture --en 改天約")
+    assert "線索有限" in cmd("alice", "/culture 今天天氣晴")
+    assert "8/100" in cmd("alice", "/peace Seriously, why the hell are we meeting?!")
+    assert "菜單" in cmd("alice", "/popcorn 五家都不要？｜五家都是拉麵！")
+    assert "cuisines" in cmd("alice", "/popcorn --en Five taco places\nanything")
+    assert "兩句" in cmd("alice", "/popcorn 開個會")
+    assert public_text("/today") is None
+    assert "私訊" in asyncio.run(router.handle_message(db, "line", "alice", "/today", public=True))
+    for command in ["/office", "/culture", "/popcorn", "/peace"]:
+        text = command + " --en Please stop texting me" + (" | one last game" if command == "/popcorn" else "")
+        assert public_text(text) == text
+        result = asyncio.run(router.handle_message(db, "line", "alice", text, public=True))
+        assert "boundary" in result and "sixth season" not in result
+    assert not sent
+
+
+def test_daily_peace_counts_only_confirmed_improvements(chats, monkeypatch):
+    from app.services import peace_service
+
+    cmd, sent, db, router = chats
+    monkeypatch.setattr(peace_service, "today", lambda: "2026-12-14")
+    pair(cmd)
+    assert "0 次" in cmd("alice", "/today")
+    preview = cmd("alice", "/relay 你到底有沒有在看訊息？")
+    assert "76 → 100" in preview
+    assert "0 次" in cmd("alice", "/today")
+    code = re.search(r"/send (\w+)", preview)[0]
+    assert "+1" in cmd("alice", code)
+    cmd("alice", code)
+    assert sent == [("slack", "bob", "請確認是否收到訊息。")]
+    assert "1 次" in cmd("alice", "/today")
+    assert "0 次" in cmd("bob", "/today")
+    for text in ("今天開會", "不要再打給我！！"):
+        preview = cmd("alice", "/relay " + text)
+        cmd("alice", re.search(r"/send (\w+)", preview)[0])
+    cmd("alice", "/relay 很煩！！")
+    cmd("alice", "/cancel")
+    assert "1 次" in cmd("alice", "/today")
+    again = cmd("alice", "/relay 你到底有沒有在看訊息？")
+    cmd("alice", re.search(r"/send (\w+)", again)[0])
+    assert "2 次" in cmd("alice", "/today")
+    router.deliver = None
+    assert "0 次" in cmd("alice", "/today")
+    monkeypatch.setattr(peace_service, "today", lambda: "2026-12-15")
+
+    async def fail(*args):
+        return False
+
+    router.deliver = fail
+    assert "0 次" in cmd("alice", "/today")
+    code = re.search(r"/send (\w+)", cmd("alice", "/relay 你到底有沒有在看訊息？"))[0]
+    assert "無法確認" in cmd("alice", code)
+    assert "0 次" in cmd("alice", "/today")
+    async def succeed(*args):
+        return True
+
+    router.deliver = succeed
+    code = re.search(r"/send (\w+)", cmd("alice", "/relay 你到底有沒有在看訊息？"))[0]
+    cmd("alice", code)
+    assert "1 次" in cmd("alice", "/today")

@@ -10,15 +10,17 @@ ZH = "zh-TW"
 EN = "en-US"
 _language = ContextVar("language", default=ZH)
 _root = Path(__file__).resolve().parents[3] / "shared" / "locales"
-_messages = {
-    lang: {
-        **json.loads((_root / lang / "bot.json").read_text(encoding="utf-8")),
-        **{"web." + k: v for k, v in json.loads(
-            (_root / lang / "web.json").read_text(encoding="utf-8")
-        ).items()},
-    }
-    for lang in (ZH, EN)
-}
+
+
+def _catalog(lang: str) -> dict[str, str]:
+    messages = {}
+    for prefix, name in [("", "bot"), ("web.", "web"), ("ui.", "ui")]:
+        data = json.loads((_root / lang / f"{name}.json").read_text(encoding="utf-8"))
+        messages.update({prefix + k: v for k, v in data.items()})
+    return messages
+
+
+_messages = {lang: _catalog(lang) for lang in (ZH, EN)}
 
 
 def resolve_locale(value: str) -> str | None:

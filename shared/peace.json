@@ -1,0 +1,280 @@
+{
+  "rules": [
+    {
+      "cost": 18,
+      "pattern": "[!！]"
+    },
+    {
+      "cost": 16,
+      "pattern": "[!！?？]{2,}"
+    },
+    {
+      "cost": 24,
+      "pattern": "到底|究竟|很難嗎|要講幾次|講幾次|就說了|啊你|是要怎樣|\\b(?:seriously|for once|how many times|what on earth|why on earth|are you kidding|for crying out loud)\\b"
+    },
+    {
+      "cost": 23,
+      "pattern": "你每次|你從來|你永遠|你總是|你又|都怪你|你一直|你需求一直|\\byou (?:always|never|keep)\\b"
+    },
+    {
+      "cost": 34,
+      "pattern": "白痴|智障|有病|很煩|閉嘴|去你的|爛透|搞屁|靠北|\\b(?:idiot|stupid|shut up|hell|damn|fucking|useless|moron)\\b"
+    },
+    {
+      "cost": 16,
+      "pattern": "反正我|隨便你|你高興就好|隨你便|\\b(?:whatever|literally|fine by me|go ahead and|as if i matter)\\b"
+    }
+  ],
+  "spectator": [
+    {
+      "a": "五家|吃什麼|dinner|six places|anything",
+      "b": "拉麵|吃麵|taco|壽司|火鍋|pizza",
+      "zh-TW": "一邊在比餐廳家數，一邊在比菜色種類。兩位，先把菜單攤開好嗎？",
+      "en-US": "One of you counted restaurants. The other counted cuisines. The jury would like to see the menu."
+    },
+    {
+      "a": "遊戲|繼續打|陪我|很重要|playing|couch|time together",
+      "b": "最後一場|再一局|最後一局|last game|one more (?:game|round)",
+      "zh-TW": "一邊用分鐘算，一邊用場次算。這場比賽最缺的是單位換算表。",
+      "en-US": "One clock runs in minutes. The other runs in matches. Our broadcast has no scheduled end time."
+    },
+    {
+      "a": "明天|期限|報告|簡報|deadline|deck|friday|by [0-9]",
+      "b": "改|需求|版本|scope|version|chang",
+      "zh-TW": "一邊把交期釘在牆上，一邊追著需求跑。裁判建議先把版本號寫上去。",
+      "en-US": "One person brought a deadline. The other brought a moving target. Could we get a version number on the field?"
+    },
+    {
+      "a": "隨便|都可以|都好|anything|whatever|you pick",
+      "b": "不要|不吃|不行|換一家|except|no |not |veto",
+      "zh-TW": "一邊開放自由提名，一邊保留一票否決。今晚的晚餐很民主。",
+      "en-US": "We have an open nomination process and unlimited veto power. Dinner is going great."
+    },
+    {
+      "a": "改天|有空|sometime|keep in touch",
+      "b": "哪天|幾點|週|星期|when|time|thursday|friday",
+      "zh-TW": "一邊說改天，一邊已經翻開行事曆。這次有機會約成了。",
+      "en-US": "One person said “sometime.” The other brought a calendar. We might actually get a date on the books."
+    },
+    {
+      "a": "快|一下|五分鐘|quick|minute",
+      "b": "多久|多少|範圍|幾頁|slides|scope|how (?:long|many)",
+      "zh-TW": "一位負責估工時，一位負責問工作內容。順序好像反了。",
+      "en-US": "One of you has an estimate. The other would love to know what the estimate is for."
+    },
+    {
+      "a": "[!！?？]{2,}|到底|always|never|seriously",
+      "b": "[!！?？]{2,}|到底|always|never|seriously",
+      "zh-TW": "雙方的標點符號都到齊了，請各派一句重點上台。",
+      "en-US": "Both punctuation departments have submitted their reports. Can we get one request from each side?"
+    }
+  ],
+  "waiting": {
+    "zh-TW": "等兩邊各說一句，旁白再上場。",
+    "en-US": "Waiting for a line from each side."
+  },
+  "fallback": {
+    "zh-TW": "兩邊都發言了。導播，下一題請兩位各用一句話說最想確認的事。",
+    "en-US": "Both sides have the mic. Lightning round: what’s the one thing each of you wants to clear up?"
+  },
+  "boundary": {
+    "zh-TW": "這裡有人表達了界線，先照字面尊重對方，這一輪不評分也不吐槽。",
+    "en-US": "Someone set a boundary. Take it at face value. No score or jokes this round."
+  },
+  "office": [
+    {
+      "pattern": "再想想|再想一下|再琢磨|revisit (?:this|it)|give (?:it|this) (?:some more thought|another pass)|back to the drawing board|再想一想|think (?:it|this) (?:over|through)",
+      "zh-TW": {
+        "example": "你再想想。",
+        "first": "對方想要另一版，但還沒說哪裡要改。先問一個具體標準，別整份重做。",
+        "second": "第二版的需求，目前是「不要跟第一版一樣」。",
+        "reply": "是方向需要調整，還是有哪一段要補細節？"
+      },
+      "en-US": {
+        "example": "Can we give this another pass?",
+        "first": "They want another pass. What needs changing is still open. Ask for a concrete target before redoing everything.",
+        "second": "The feedback has arrived. The details are still in transit.",
+        "reply": "Should I rethink the direction or add detail to a specific section?"
+      }
+    },
+    {
+      "pattern": "順手|幫個小忙|幫我一下|五分鐘|很簡單|quick (?:favor|ask|thing)|real quick|five minutes|tiny ask|小事一件",
+      "zh-TW": {
+        "example": "順手幫我一下，很快。",
+        "first": "這是一個請求。「很快」是對方的估計，實際範圍和可用時間還沒確認。",
+        "second": "「一下」是公司裡唯一沒有換算公式的時間單位。",
+        "reply": "你希望我處理哪個部分？我看完再跟你確認時間。"
+      },
+      "en-US": {
+        "example": "Quick favor. Got five minutes?",
+        "first": "Someone wants help and expects it to be quick. You still need the scope and a realistic estimate.",
+        "second": "Five minutes, according to the person who won’t be doing it.",
+        "reply": "Which part do you need help with? I’ll check my schedule once I see it."
+      }
+    },
+    {
+      "pattern": "盡快|越快越好|今天要|asap|end of day|\\beod\\b|as soon as possible",
+      "zh-TW": {
+        "example": "這份報告麻煩盡快。",
+        "first": "對方在催進度。請確認最晚時間、時區，以及手上的事要怎麼排。",
+        "second": "「盡快」在寄件匣是今天，在收件匣是昨天。",
+        "reply": "最晚幾點需要？如果先做這份，原本的工作可以順延嗎？"
+      },
+      "en-US": {
+        "example": "Can I get that deck by EOD?",
+        "first": "They’re asking for a quick turnaround. Confirm the cutoff, time zone and which other task can move.",
+        "second": "End of day. A beautiful time somewhere on Earth.",
+        "reply": "What’s the cutoff and time zone? If I put this first, what can slide?"
+      }
+    },
+    {
+      "pattern": "如前封|上封信|前一封|先前提過|per my last email|as (?:previously|already) (?:discussed|mentioned)|following up",
+      "zh-TW": {
+        "example": "如上封信所述，再麻煩確認。",
+        "first": "對方指向先前的資訊，可能在等一個確認。這句話本身看不出對方有多不耐煩。",
+        "second": "上封信在這一集有重要戲份。",
+        "reply": "你想確認的是交付日期，還是最後版本？"
+      },
+      "en-US": {
+        "example": "Per my last email, could you confirm?",
+        "first": "They’re pointing back to an earlier message and may need a decision. Frustration is possible, but the phrase alone can’t tell you.",
+        "second": "Previously, on this email thread…",
+        "reply": "Do you need me to confirm the date or the final version?"
+      }
+    },
+    {
+      "pattern": "對齊|同步一下|開個會|碰一下|circle back|touch base|sync up|quick sync|take (?:this|it) offline",
+      "zh-TW": {
+        "example": "我們再找時間對齊一下。",
+        "first": "對方提議再談，還沒有決定何時談、誰跟進。先把要做的決定講清楚。",
+        "second": "本次會議順利產出了下次會議。",
+        "reply": "下次要決定哪件事？需要我先準備什麼嗎？"
+      },
+      "en-US": {
+        "example": "Let’s circle back on this.",
+        "first": "They’ve proposed revisiting the topic. The decision, owner and time are still open.",
+        "second": "This meeting just got renewed for another season.",
+        "reply": "What decision do we need next time, and what should I bring?"
+      }
+    },
+    {
+      "pattern": "需求|改版|換方向|方向變了|改一下|scope|requirements|one small (?:change|tweak)|change of plans",
+      "zh-TW": {
+        "example": "客戶說只要小改一下。",
+        "first": "有人提出變更。先確認哪些項目要替換，哪些照原計畫，交期有沒有跟著改。",
+        "second": "檔名先改成「最終版_這次真的」。",
+        "reply": "可以列一下要改的項目嗎？我再評估對交期的影響。"
+      },
+      "en-US": {
+        "example": "Just one small tweak to the scope.",
+        "first": "There’s a change request. Clarify what it replaces, what stays and whether the deadline moves.",
+        "second": "The word “final” has been placed on administrative leave.",
+        "reply": "Could you list the changes so I can check the impact on timing?"
+      }
+    }
+  ],
+  "culture": [
+    {
+      "pattern": "改天|有空約|下次約|grab (?:coffee|lunch|a drink) sometime|(?:hang out|catch up) sometime|we should get together",
+      "zh-TW": {
+        "example": "改天約！",
+        "first": "台灣朋友說「改天約」，可能在表達友善，也可能真想約。還沒有定下日期。",
+        "second": "美式的「We should grab coffee sometime」也能用來道別。有人提出具體時間後，才比較像在敲行程。",
+        "reply": "我也想約，週四下午有空嗎？"
+      },
+      "en-US": {
+        "example": "We should grab coffee sometime!",
+        "first": "In Taiwan, “改天約” can be a friendly goodbye or an invitation. No date has been set.",
+        "second": "In the US, “We should grab coffee sometime” can close a conversation. A suggested day makes the invitation more concrete.",
+        "reply": "I’d like that. Does Thursday afternoon work?"
+      }
+    },
+    {
+      "pattern": "吃飽了沒|你吃飽|吃飽了嗎|吃飯了嗎|吃飽沒|how['’]?s it going|how are you|what['’]?s up",
+      "zh-TW": {
+        "example": "吃飽了沒？",
+        "first": "在台灣，熟人問「吃飽沒」有時只是打招呼。若正在約午餐，就可能真的在問你吃了沒。",
+        "second": "美國常用「How’s it going?」打招呼。路過時簡短回應很自然，坐下聊天時也可以多說一點。",
+        "reply": "吃飽了，謝謝。你呢？"
+      },
+      "en-US": {
+        "example": "How’s it going?",
+        "first": "In Taiwan, “吃飽沒” literally asks if you’ve eaten. It can also be a warm hello, especially from someone you know.",
+        "second": "In the US, “How’s it going?” often invites a quick greeting in passing. A sit-down conversation may invite a fuller answer.",
+        "reply": "Pretty good, thanks. How about you?"
+      }
+    },
+    {
+      "pattern": "不用麻煩|太客氣|不好意思麻煩|you shouldn['’]?t have|too kind|no need to go to",
+      "zh-TW": {
+        "example": "你太客氣了！",
+        "first": "台灣收到禮物時說「太客氣了」可能在道謝，也可能真的不想讓你破費。要看對方有沒有明確拒收。",
+        "second": "美國收到禮物時說「You shouldn’t have!」常帶著驚喜和感謝。若對方說不收，就尊重這個選擇。",
+        "reply": "只是想謝謝你，不用有負擔。"
+      },
+      "en-US": {
+        "example": "You shouldn’t have!",
+        "first": "In Taiwan, “太客氣了” can express thanks or concern about the trouble you went to. Pay attention if they explicitly decline.",
+        "second": "In the US, “You shouldn’t have!” often expresses delighted surprise at a gift. Respect an explicit refusal.",
+        "reply": "I just wanted to say thanks. No pressure at all."
+      }
+    },
+    {
+      "pattern": "隨便|都可以|你決定|anything works|you pick|up to you|i don['’]?t care|whatever",
+      "zh-TW": {
+        "example": "都可以，你決定。",
+        "first": "台灣聚餐時說「都可以」可能想把選擇權交給大家，未必真的每一樣都吃。",
+        "second": "美式的「Anything works」通常很隨和。單獨一句「Whatever」也可能讓人覺得敷衍，得看前後文。",
+        "reply": "那我來選，有什麼不吃的嗎？"
+      },
+      "en-US": {
+        "example": "I’m good with anything. You pick.",
+        "first": "At a meal in Taiwan, “都可以” can leave the choice to the group. There may still be foods to avoid.",
+        "second": "In the US, “Anything works” often sounds easygoing. A bare “Whatever” can land more abruptly, depending on context.",
+        "reply": "I can pick. Anything you’d rather skip?"
+      }
+    },
+    {
+      "pattern": "辛苦了|辛苦你了|感謝支援|thanks for (?:your|all the) hard work|appreciate (?:you|it|the help)|appreciate all your hard work",
+      "zh-TW": {
+        "example": "今天辛苦了！",
+        "first": "台灣常用「辛苦了」向一起做事的人致意，可能單純在肯定付出。",
+        "second": "美式英文可以具體點出對方幫了什麼忙，例如「Thanks for covering my shift.」",
+        "reply": "謝謝你今天幫我接手，真的幫了大忙。"
+      },
+      "en-US": {
+        "example": "I appreciate all your hard work.",
+        "first": "In Taiwan, “辛苦了” acknowledges someone’s effort. It can be a warm way to wrap up a workday.",
+        "second": "In the US, it’s natural to name the specific help you appreciated, like covering a shift.",
+        "reply": "Thanks for covering for me today. That really helped."
+      }
+    },
+    {
+      "pattern": "沒事|沒關係|我很好|你開心就好|i['’]?m fine|it['’]?s fine|no worries|all good",
+      "zh-TW": {
+        "example": "沒事啦。",
+        "first": "「沒事啦」可能在安撫你，也可能想結束話題。只看文字，無法判斷是不是反話。",
+        "second": "美式英文「I’m fine.」可以真的表示沒事。別只靠句點猜情緒。",
+        "reply": "好，謝謝你跟我說。"
+      },
+      "en-US": {
+        "example": "I’m fine.",
+        "first": "In Taiwan, “沒事啦” can reassure someone or close a topic. The wording alone doesn’t establish sarcasm.",
+        "second": "In the US, “I’m fine.” can be a simple reassurance. A period alone doesn’t tell you how someone feels.",
+        "reply": "Okay, thanks for letting me know."
+      }
+    }
+  ],
+  "unknown": {
+    "zh-TW": {
+      "first": "這句不在目前的例句裡。單靠這些字，還無法確定對方的意思。",
+      "second": "可以補一句前後文，或直接向對方確認。",
+      "reply": "我想確認自己有沒有理解正確，可以多說一點嗎？"
+    },
+    "en-US": {
+      "first": "No phrase matched. These words alone don’t tell us much about intent.",
+      "second": "Try adding a little context or asking what they meant.",
+      "reply": "I want to make sure I understood. Could you say a bit more?"
+    }
+  }
+}

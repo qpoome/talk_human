@@ -13,9 +13,13 @@ from ..core.i18n import tr
 from ..core.engine import HybridEngine
 from ..core.security import decrypt_secret, encrypt_secret, generate_short_code
 from ..models import PlatformIdentity, RelaySeat, User, utcnow
+from . import peace_service
+from .webhook_service import messenger_can_reply
 
 Delivery = Callable[[str, str, str], Awaitable[bool]]
 EMPTY = dict(preview=None, confirm_code=None, confirm_until=None)
+
+
 def _pair_help() -> str:
     return tr("relay.help")
 
@@ -72,6 +76,8 @@ async def handle_relay(
     db: Session, engine: HybridEngine, user: User, platform: str, address: str,
     cmd: str, rest: str, deliver: Delivery | None,
 ) -> str:
+    if cmd == "/today":
+        return peace_service.summary(db, user.id, deliver is None)
     now = utcnow()
     db.execute(delete(RelaySeat).where(RelaySeat.invite_until <= now))
     db.execute(update(RelaySeat).where(RelaySeat.confirm_until <= now).values(**EMPTY))
@@ -79,7 +85,7 @@ async def handle_relay(
     seat = db.get(RelaySeat, user.id)
     simulated = deliver is None
     if not seat:
-        if cmd != "/pair" or platform not in {"line", "slack"}:
+        if cmd != "/pair" or platform not in {"line", "slack", "telegram", "messenger"}:
             return _pair_help()
         try:
             return _pair(db, user, platform, address, simulated, rest)
@@ -115,6 +121,8 @@ async def handle_relay(
     if cmd == "/send":
         if not rest or not seat.preview or rest.upper() != seat.confirm_code:
             return tr("relay.code")
+        if not simulated and peer.platform == "messenger" and not messenger_can_reply(db, peer.address):
+            return tr("relay.messengerExpired")
         # Consume before any network I/O. Never blindly retry a possibly successful delivery.
         preview = seat.preview
         result = db.execute(update(RelaySeat).where(
@@ -126,12 +134,17 @@ async def handle_relay(
         value = decrypt_secret(preview, engine.settings.secret_key)
         if not value:
             return tr("relay.unreadable")
-        text = json.loads(value)["text"]
+        draft = json.loads(value)
+        text = draft["text"]
         if deliver is None:
-            return tr("relay.simulated", recipient, text)
-        if await deliver(peer.platform, peer.address, text):
-            return tr("relay.submitted", peer.platform.upper(), recipient)
-        return tr("relay.unknown")
+            receipt = tr("relay.simulated", recipient, text)
+        elif await deliver(peer.platform, peer.address, text):
+            receipt = tr("relay.submitted", peer.platform.upper(), recipient)
+        else:
+            return tr("relay.unknown")
+        if draft.get("cooled"):
+            receipt += peace_service.record_save(db, user.id, simulated)
+        return receipt
 
     if not rest:
         return tr("relay.usage")
@@ -146,7 +159,8 @@ async def handle_relay(
         rewritten = await engine.rewrite(text, style)
     except Exception:
         return tr("relay.failed")
-    encrypted = encrypt_secret(json.dumps({"text": rewritten}), engine.settings.secret_key)
+    rating, cooled = engine.skills.peace.compare(text, rewritten)
+    encrypted = encrypt_secret(json.dumps({"text": rewritten, "cooled": cooled}), engine.settings.secret_key)
     result = db.execute(update(RelaySeat).where(
         *mine, RelaySeat.confirm_code == code, RelaySeat.confirm_until > utcnow(),
     ).values(
@@ -156,7 +170,7 @@ async def handle_relay(
     if result.rowcount != 1:
         return tr("relay.discarded")
     warning = tr("relay.unchanged") if rewritten == text else ""
-    return tr("relay.preview", recipient, warning, rewritten, code)
+    return tr("relay.preview", recipient, warning, rewritten, code) + "\n" + rating
 
 
 def parse_style(text: str, engine: HybridEngine) -> tuple[str, str]:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..schemas import ResolvedMode
 from .catalog import SKILLS
+from .peace import PeaceTools
 from .i18n import EN, current_locale
 
 
@@ -17,6 +18,7 @@ class SkillLoader:
         self.english_demo = json.loads((self.english_dir / "demo.json").read_text(encoding="utf-8"))
         self.humor = json.loads((shared_dir / "humor.json").read_text(encoding="utf-8"))
         self.demo = json.loads((shared_dir / "demo.json").read_text(encoding="utf-8"))
+        self.peace = PeaceTools(shared_dir, self.demo["boundary"])
         self.schema_path = shared_dir / "schema.json"
 
     def _file(self, path: str) -> Path:

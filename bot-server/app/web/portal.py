@@ -97,6 +97,8 @@ def _page_shell(title: str, body_html: str, wide: bool = False) -> HTMLResponse:
       font-size: 11.5px; font-weight: 600; background: rgba(148,163,184,0.15); color: #e2e8f0;
     }}
     .badge.ok {{ background: rgba(52,211,153,0.16); color: #6ee7b7; }}
+    .badge.telegram {{ background:#12344a; color:#7dd3fc; }}
+    .badge.messenger {{ background:#282953; color:#c4b5fd; }}
     .badge.line {{ background: rgba(6,199,85,0.18); color: #86efac; }}
     .badge.slack {{ background: rgba(192,132,252,0.18); color: #e9d5ff; }}
     .oauth-row {{ display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }}
@@ -169,7 +171,7 @@ def create_portal_router(settings: Settings, get_db) -> APIRouter:
                   <div class="topbar">
                     <div>
                       <h1>🗣️ {tr('web.portal')}</h1>
-                      <p>{tr('web.intro')} <strong>LINE</strong> / <strong>Slack</strong>{tr('web.introMore')}</p>
+                      <p>{tr('web.intro')} <strong>LINE</strong> / <strong>Slack</strong> / <strong>Telegram</strong> / <strong>Messenger</strong>{tr('web.introMore')}</p>
                     </div>
                     <a class="btn btn-ghost btn-sm" href="/admin">🛠️ {tr('web.admin')}</a>
                   </div>

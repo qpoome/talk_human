@@ -2,9 +2,10 @@
 import re
 
 from ..core.engine import HybridEngine
-from ..core.i18n import ZH, current_locale, resolve_locale, tr
+from ..core.i18n import ZH, current_locale, resolve_locale, tr, using_locale
 
-PUBLIC_COMMANDS = {"/translate", "/corporate", "/roast", "/explain"}
+LOCAL_COMMANDS = {"/peace", "/popcorn", "/office", "/culture", "/roast"}
+PUBLIC_COMMANDS = {"/translate", "/corporate", "/explain"} | LOCAL_COMMANDS
 
 
 def public_text(text: str, mentioned: bool = False) -> str | None:
@@ -24,13 +25,25 @@ def public_text(text: str, mentioned: bool = False) -> str | None:
 
 async def narrate(engine: HybridEngine, cmd: str, content: str) -> str:
     voice = current_locale()
-    if cmd == "/roast" and content.startswith("--"):
+    if cmd in LOCAL_COMMANDS and content.startswith("--"):
         flag, _, rest = content.partition(" ")
         selected = resolve_locale(flag[2:])
         if selected:
             voice, content = selected, rest.strip()
     if not 1 <= len(content) <= 1500:
-        return tr("aside.usage", cmd)
+        return tr("peace.popcornUsage") if cmd == "/popcorn" else tr("aside.usage", cmd)
+    if cmd in LOCAL_COMMANDS and cmd != "/roast":
+        tools = engine.skills.peace
+        with using_locale(voice):
+            if cmd == "/popcorn":
+                return tools.popcorn(content)
+            if cmd == "/peace":
+                score = tools.score(content)
+                if score is None:
+                    return tools.data["boundary"][voice]
+                mood = "peaceCalm" if score >= 80 else "peaceWarm" if score >= 50 else "peaceHot"
+                return tr("peace.score", score, tr("ui." + mood))
+            return tools.decode(cmd[1:], content)
     if cmd == "/roast":
         humor = engine.skills.humor
         if re.search(engine.skills.demo["boundary"], content, re.I):

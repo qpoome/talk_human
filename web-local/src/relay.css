@@ -193,3 +193,110 @@ html, body { background: var(--bg); }
   #relay .room-tools button { font-size: 13px; }
   .scene-actions { flex-wrap: wrap; }
 }
+
+/* The score and the commentary stay outside the two message transcripts. */
+#relay .relay-heading { margin-bottom: 16px; }
+.peace-strip, .peace-strip summary, .peace-title, .score-display, .daily {
+  display: flex; align-items: center; gap: 10px;
+}
+.peace-strip {
+  color: var(--text-secondary); font-size: 13px;
+  margin-bottom: 16px; padding: 8px 12px 8px 16px;
+  border: 1px solid #314340; border-radius: 12px; background: #152220;
+  align-items: flex-start;
+}
+.peace-strip details { flex: 1; min-width: 0; }
+.peace-strip summary { list-style: none; cursor: pointer; min-height: 36px; }
+.peace-strip summary::-webkit-details-marker { display: none; }
+.peace-title, .daily { gap: 7px; font-weight: 600; }
+.peace-title { color: #dbf9ed; font-size: 14px; }
+.peace-title svg { color: var(--mint); }
+.peace-title::after { content: ''; width: 5px; height: 5px; border: solid var(--text-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin: 0 2px 3px; }
+#peace-details[open] .peace-title::after { transform: rotate(225deg); margin-top: 6px; }
+.daily { margin-left: auto; padding: 0 12px; border-inline: 1px solid #374645; }
+.daily svg, .daily b { color: #ffcf81; }
+.daily b { font-size: 15px; }
+.score-display { flex: 1; padding-left: 6px; }
+#peace-value { font-size: 15px; color: #f2faf7; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.meter { flex: 1; height: 6px; max-width: 140px; background: #344441; border-radius: 6px; overflow: hidden; }
+.meter i { height: 100%; display: block; border-radius: inherit; }
+.score-info { max-width: 78ch; line-height: 1.7; margin: 6px 0 8px; }
+#relay #popcorn { padding: 7px; font-size: 13px; color: #ebf6f3; }
+#relay #popcorn[aria-expanded=true] { color: var(--mint); background: #294641; }
+.peace-strip + #commentary { margin: 0 0 16px; }
+#commentary { border-radius: 0 10px 10px 0; }
+#relay #commentary select { padding-block: 5px; font-size: 13px; }
+#relay .transcript { height: clamp(230px, calc(100dvh - 600px), 405px); }
+.decoder-switch { display: flex; border-radius: 12px; padding: 4px; background: #080e12; gap: 4px; }
+#decoders button {
+  cursor: pointer; padding: 10px 14px; font-size: 14px; color: var(--text-secondary); background: transparent;
+  border: 0; border-radius: 8px; font-weight: 600;
+}
+#decoders button:hover { background: #28313c; color: white; }
+#decoders button:disabled { opacity: .5; cursor: default; }
+#decoders button[aria-pressed=true] { color: var(--mint); background: #223732; }
+.decoder-body { display: grid; grid-template-columns: minmax(0, .97fr) minmax(0, 1.03fr); gap: 18px; }
+.decoder-body section { border: 1px solid var(--border); border-radius: 18px; padding: 24px; background: var(--bg-card); }
+.decoder-input header, .decoder-controls { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.decoder-input header label, #decoders h3 { font-weight: 600; font-size: 15px; }
+#decoders h3 { margin: 0; }
+#decoders .decoder-input h3 { margin: 24px 0 12px; }
+#decoders textarea {
+  box-sizing: border-box; width: 100%; font: inherit; font-size: 18px; line-height: 1.65;
+  border-radius: 10px; border: 1px solid var(--border-strong); margin: 10px 0 2px; resize: vertical;
+  padding: 14px; background: var(--bg-input); color: var(--text-primary);
+}
+#decoders #use-last, #decoders #clear-phrase { font-size: 13px; padding: 6px; color: var(--mint); flex: none; }
+.decoder-controls span, .decoder-output small { font-size: 13px; color: var(--text-muted); }
+#phrase-examples { display: flex; flex-wrap: wrap; gap: 8px; }
+#phrase-examples button { border: 1px solid var(--border-strong); text-align: left; padding: 8px 10px; font-weight: 500; }
+#phrase-examples button[aria-pressed=true] { border-color: #447565; }
+.reading { padding: 4px 0 18px; }
+.reading + .reading { padding-top: 18px; border-top: 1px solid var(--border); }
+.reading h3 { color: var(--mint); }
+.reading h3 span { font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 10px; color: var(--text-muted); }
+.reading:nth-child(2) h3 { color: #ffcf81; }
+.reading p { margin: 8px 0 0; line-height: 1.75; }
+.reading:nth-child(3) p { background: #223732; color: #d4fff0; padding: 12px 14px; border-radius: 4px 12px 12px; }
+@media (max-width: 980px) {
+  .app-shell .topbar { grid-template-columns: 1fr auto; padding: 12px 0; gap: 12px; }
+  .topbar nav { grid-row: 2; grid-column: 1/-1; }
+  .topbar nav button { flex: 1; }
+  .relay-heading { flex-wrap: wrap; }
+  .peace-strip summary { flex-wrap: wrap; gap: 4px; }
+  .score-display { order: 3; flex-basis: 100%; padding: 0; }
+  .daily { border: none; padding: 0; }
+  .meter { max-width: none; }
+}
+@media (max-width: 690px) {
+  .topbar nav button { font-size: 13px; gap: 5px; white-space: nowrap; }
+  .peace-strip { display: grid; grid-template-columns: 1fr auto; padding: 8px 12px; gap: 4px; }
+  #peace-details { grid-column: 1 / -1; grid-row: 1; }
+  #relay #popcorn { grid-column: 2; grid-row: 1; justify-self: end; padding: 3px 4px; }
+  .peace-title { min-height: 26px; }
+  .peace-strip summary { gap: 6px; }
+  .daily { order: 4; margin: 0; font-size: 12px; }
+  .daily b, #peace-value { font-size: 13px; }
+  .score-display { flex-wrap: wrap; font-size: 12px; gap: 6px; }
+  #relay .transcript { height: clamp(205px, calc(100dvh - 655px), 360px); }
+  .decoder-body { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .decoder-body section { padding: 16px; }
+  .decoder-switch { width: 100%; }
+  .decoder-switch button { flex: 1; }
+  #phrase-examples { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; }
+  #phrase-examples button { flex: none; }
+  #decoders .decoder-input h3 { margin-top: 10px; }
+}
+@media (max-width: 490px) {
+  .topbar nav button svg { display: none; }
+}
+@media (max-width: 365px) {
+  .topbar nav { gap: 0; }
+  .topbar .brand { gap: 4px; }
+  .brand h1 { font-size: 15px; white-space: nowrap; }
+  .brand svg { width: 29px; }
+  #language { padding: 7px 4px; }
+  #relay #popcorn svg, .peace-title::after { display: none; }
+  #relay #popcorn, .peace-title { font-size: 12px; }
+  .topbar nav button { font-size: 12px; padding-inline: 2px; }
+}

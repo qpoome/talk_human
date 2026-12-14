@@ -46,6 +46,15 @@ class Settings(BaseSettings):
     slack_client_id: str = Field(default="")
     slack_client_secret: str = Field(default="")
 
+    # Telegram Bot API and Facebook Messenger (one Page)
+    telegram_bot_username: str = Field(default="")
+    telegram_bot_token: str = Field(default="")
+    telegram_webhook_secret: str = Field(default="")
+    messenger_page_id: str = Field(default="")
+    messenger_page_access_token: str = Field(default="")
+    messenger_app_secret: str = Field(default="")
+    messenger_verify_token: str = Field(default="")
+
     def validate_startup(self) -> None:
         if len(self.secret_key.strip()) < 32 or self.secret_key.strip() == "change-me-to-a-long-random-secret-key":
             raise RuntimeError("請設定獨立的 SECRET_KEY（至少 32 字元）。首次安裝可執行 python scripts/init_env.py。")

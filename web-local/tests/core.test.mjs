@@ -117,3 +117,67 @@ test('English readings cover both source languages and keep private data local o
     setLocale('zh-TW');
   }
 });
+
+
+const { decode, examples, peaceScore, peacePair, dailyCount, recordConfirmed, popcorn } = await load('peace');
+
+test('both decoders recognize every localized example, with a conservative fallback', () => {
+  try {
+    for (const mode of ['office', 'culture']) {
+      for (const lang of ['en-US', 'zh-TW']) {
+        setLocale(lang);
+        const samples = examples(mode);
+        for (const voice of ['en-US', 'zh-TW']) {
+          setLocale(voice);
+          for (const text of samples) {
+            const reading = decode(mode, text);
+            assert.equal(reading[0].title, i18n.t(mode + 'First'));
+            assert.equal(reading[2].title, i18n.t('lensReply'));
+          }
+        }
+      }
+    }
+    assert.equal(decode('culture', '今天天氣晴')[0].title, i18n.t('lensUnknown'));
+    assert.match(decode('office', '你再想想')[2].body, /細節/);
+    assert.match(decode('culture', '改天約')[1].body, /coffee/);
+    assert.equal(decode('office', 'Leave me alone. Quick favor?').length, 1);
+  } finally {
+    setLocale('zh-TW');
+  }
+});
+
+test('the gallery needs both sides and respects either speaker’s boundary', () => {
+  assert.match(popcorn('五家都不要？', '五家都是拉麵！'), /菜單/);
+  assert.match(popcorn('五家都是拉麵！', '五家都不要？', 'en-US'), /cuisines/);
+  assert.match(popcorn('last game', 'playing', 'en-US'), /matches/);
+  assert.match(popcorn('', '最後一場'), /等兩邊/);
+  assert.match(popcorn('不要再聯絡我！', '最後一場'), /界線/);
+  assert.match(popcorn('one last game', 'Please stop contacting me', 'en-US'), /boundary/);
+});
+
+test('scores exclude boundaries and confirmed improvements count only on the Taipei calendar day', () => {
+  const raw = 'Seriously, why the hell are we meeting?!';
+  const final = 'Why are we meeting?';
+  assert.deepEqual(peacePair(raw, final), {before: 8, after: 100});
+  assert.equal(peaceScore('你到底有沒有在看訊息？'), 76);
+  assert.equal(peaceScore('Leave me alone!!'), null);
+  assert.equal(peacePair('不要再打給我！！', final), null);
+  const before = new Date('2026-12-14T15:59:59Z');
+  const after = new Date('2026-12-14T16:00:00Z');
+  const map = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = {getItem: k => map.get(k), setItem: (k, v) => map.set(k, v)};
+  try {
+    assert.equal(recordConfirmed(raw, raw, before), false);
+    assert.equal(recordConfirmed(raw, 'I need space.', before), false);
+    assert.equal(dailyCount(before), 0);
+    assert.equal(recordConfirmed(raw, final, before), true);
+    assert.equal(dailyCount(before), 1);
+    assert.deepEqual(Object.keys(JSON.parse(map.values().next().value)), ['day', 'count']);
+    assert.equal(dailyCount(after), 0);
+    assert.equal(recordConfirmed(raw, final, after), true);
+    assert.equal(dailyCount(after), 1);
+  } finally {
+    globalThis.localStorage = previous;
+  }
+});

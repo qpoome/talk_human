@@ -12,7 +12,7 @@
   "brief.remember": "💡 若已回覆，可輸入 `/me {0} 你的回覆` 補進短期記憶。",
   "help.title": "🗣️ 講人話（talk-human）Bot",
   "help.signin": "使用前請先完成登入／跨平台帳號綁定：",
-  "help.login": "• `/login` — 取得專屬登入／註冊連結（支援 LINE / Slack 共用帳號）",
+  "help.login": "• `/login` — 取得專屬登入／註冊連結，四個平台可共用帳號",
   "help.bind": "• `/bind <綁定碼>` — 使用網頁入口產生的綁定碼快速綁定",
   "help.start": "登入後可用 /pair invite 邀請朋友傳話，或建立團體使用 `/message {姓名} 對話內容` 進行潛台詞解析！",
   "help.commands": "🗣️ 講人話（talk-human）Bot 指令清單",
@@ -44,7 +44,7 @@
   "account.signedOut": "🔒 你尚未從 {0} 完成登入！",
   "account.link": "請先開啟以下專屬連結登入或註冊跨平台帳號（10 分鐘內有效）：",
   "account.bind": "若你已在網頁版登入，也可直接輸入：`/bind <網頁產生的綁定碼>`",
-  "account.sync": "登入完成後，同一個帳號可同時在 LINE、Slack 共用所有團體與對話記憶。",
+  "account.sync": "登入後，LINE、Slack、Telegram 和 Messenger 可綁定同一帳號，共用團體與對話記憶。",
   "chat.private": "私人指令請使用私訊。",
   "chat.login": "請先私訊 Bot 完成登入。",
   "chat.empty": "請輸入指令，輸入 `/help` 查看使用說明。",
@@ -176,5 +176,12 @@
   "error.chat": "⚠️ 系統處理訊息時發生暫時性錯誤，請稍後再試。",
   "error.parse": "⚠️ 解析訊息時發生暫時性錯誤，請稍後再試。",
   "error.wait": "⏳ 正在處理指令，請稍候…",
-  "error.command": "⚠️ 系統處理指令時發生暫時性錯誤，請稍後再試。"
+  "error.command": "⚠️ 系統處理指令時發生暫時性錯誤，請稍後再試。",
+  "peace.private": "• /today 查看今天成功降溫的傳話次數（限私訊）",
+  "peace.public": "• /peace 原話 看和平指數，/popcorn 甲的話 | 乙的話 看吃瓜旁白\n• /office 你再想想 · /culture 改天約（可加 --en 或 --zh）",
+  "peace.score": "世界和平指數 {0}/100 · {1}\n用字與標點的趣味估算。",
+  "peace.change": "世界和平指數 {0} → {1}（僅供娛樂）",
+  "peace.today": "🏆 今日和平貢獻 {0} 次\n只計入你確認送出且和平指數提高的傳話。台北時間午夜歸零。",
+  "peace.popcornUsage": "請提供兩句原話，例如 /popcorn 隨便你選 | 不要吃麵",
+  "relay.messengerExpired": "尚未送出。請對方先私訊 Facebook 粉專，重新開啟 24 小時回覆期限。若預覽仍有效，可再用 /send 確認。"
 }

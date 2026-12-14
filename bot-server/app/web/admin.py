@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..adapters.telegram import register_webhook
 from ..core.i18n import current_locale, tr
 from .language import language_links, render_static
 from ..config import Settings
@@ -27,6 +28,10 @@ ADMIN_SUBJECT = "__local_admin__"
 class AdminSettingsPayload(BaseModel):
     updates: dict[str, Any]
     clear_secrets: list[str] = []
+
+
+class TelegramWebhookPayload(BaseModel):
+    url: str
 
 
 class AdminCreateGroupPayload(BaseModel):
@@ -355,6 +360,12 @@ def create_admin_router(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"ok": True, "settings": updated}
 
+    @router.post("/api/settings/telegram/webhook", dependencies=[Depends(require_admin)])
+    async def api_register_telegram(payload: TelegramWebhookPayload) -> dict[str, bool]:
+        if not await register_webhook(settings, payload.url):
+            raise HTTPException(status_code=400, detail=tr("web.telegramFailed"))
+        return {"ok": True}
+
     @router.post("/api/settings/test-ai", dependencies=[Depends(require_admin)])
     async def api_test_ai() -> dict[str, Any]:
         sample = tr("web.testMessage")
@@ -469,13 +480,15 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     }
     .badge.line { background:rgba(6,199,85,0.18); color:#86efac; border:1px solid rgba(6,199,85,0.35); }
     .badge.slack { background:rgba(192,132,252,0.18); color:#e9d5ff; border:1px solid rgba(192,132,252,0.35); }
+    .badge.telegram { background:#12344a; color:#7dd3fc; }
+    .badge.messenger { background:#282953; color:#c4b5fd; }
     .badge.ok { background:rgba(52,211,153,0.15); color:#6ee7b7; }
     .badge.warn { background:rgba(251,191,36,0.15); color:#fde68a; }
     .badge button {
       background:none; border:none; color:inherit; cursor:pointer; padding:0 0 0 3px; font-weight:700;
     }
 
-    .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:16px; }
+    .grid2 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(340px,100%), 1fr)); gap:16px; }
     .field { margin-bottom:12px; }
     .field label {
       display:flex; justify-content:space-between; align-items:center;
@@ -527,7 +540,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
     <nav class="tabs">
       <button class="tab active" data-tab="users">👥 [[users]]</button>
       <button class="tab" data-tab="groups">🏷️ [[groupTab]]</button>
-      <button class="tab" data-tab="channels">🔌 LINE &amp; Slack [[settings]]</button>
+      <button class="tab" data-tab="channels">🔌 [[channels]]</button>
       <button class="tab" data-tab="models">🧠 AI [[modelTab]]</button>
     </nav>
 
@@ -536,14 +549,14 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       <div class="panel">
         <div class="panel-head">
           <h2>[[registeredUsers]]</h2>
-          <input type="text" id="user-search" placeholder="[[search]]LINE/Slack ID…" style="max-width:280px;" />
+          <input type="text" id="user-search" placeholder="[[search]][[platform]] ID…" style="max-width:280px;" />
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>[[user]]</th>
-                <th>[[platforms]] (LINE / Slack)</th>
+                <th>[[platforms]]</th>
                 <th>[[activeGroup]]</th>
                 <th>[[memberships]]</th>
                 <th>[[since]]</th>
@@ -593,7 +606,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       </div>
     </section>
 
-    <!-- Tab 3: LINE & Slack Settings -->
+    <!-- Tab 3: Channel settings -->
     <section class="section" id="tab-channels">
       <div class="panel">
         <div class="panel-head">
@@ -601,7 +614,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
         </div>
         <div class="grid2">
           <div class="field">
-            <label>APP_BASE_URL (LINE / Slack Webhook [[webhooks]]</label>
+            <label>APP_BASE_URL (Webhook [[webhooks]]</label>
             <input type="text" id="cfg-app-base-url" placeholder="http://127.0.0.1:8000 [[or]] https://your-domain.ngrok-free.app" />
           </div>
           <div class="field">
@@ -666,6 +679,53 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
             <label><span>Slack Client Secret</span><span id="mask-slack_client_secret" class="muted"></span></label>
             <input type="password" id="cfg-slack_client_secret" placeholder="[[keep]]" autocomplete="off" />
           </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Telegram Bot [[settings]]</h2>
+            <span class="badge telegram" id="telegram-status-badge">[[checking]]</span>
+          </div>
+          <div class="url-box"><span>Webhook: <code id="url-telegram-webhook"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-telegram-webhook">[[copy]]</button></div>
+          <div class="field">
+            <label for="cfg-telegram_bot_username"><span>Bot Username</span></label>
+            <input type="text" id="cfg-telegram_bot_username" placeholder="TalkHumanBot" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-telegram_bot_token"><span>Bot Token</span><span id="mask-telegram_bot_token" class="muted"></span></label>
+            <input type="password" id="cfg-telegram_bot_token" placeholder="[[keep]]" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-telegram_webhook_secret"><span>Webhook Secret</span><span id="mask-telegram_webhook_secret" class="muted"></span></label>
+            <input type="password" id="cfg-telegram_webhook_secret" placeholder="[[keep]]" autocomplete="off" />
+          </div>
+          <p class="muted">[[telegramHint]]</p>
+          <button type="button" class="btn btn-sm" id="btn-register-telegram">[[registerTelegram]]</button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Facebook Messenger [[settings]]</h2>
+            <span class="badge messenger" id="messenger-status-badge">[[checking]]</span>
+          </div>
+          <div class="url-box"><span>Webhook: <code id="url-messenger-webhook"></code></span><button type="button" class="btn btn-sm" data-copy-target="url-messenger-webhook">[[copy]]</button></div>
+          <div class="field">
+            <label for="cfg-messenger_page_id"><span>Page ID</span></label>
+            <input type="text" id="cfg-messenger_page_id" placeholder="[[example]] 123456789" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-messenger_page_access_token"><span>Page Access Token</span><span id="mask-messenger_page_access_token" class="muted"></span></label>
+            <input type="password" id="cfg-messenger_page_access_token" placeholder="[[keep]]" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-messenger_app_secret"><span>App Secret</span><span id="mask-messenger_app_secret" class="muted"></span></label>
+            <input type="password" id="cfg-messenger_app_secret" placeholder="[[keep]]" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="cfg-messenger_verify_token"><span>Verify Token</span><span id="mask-messenger_verify_token" class="muted"></span></label>
+            <input type="password" id="cfg-messenger_verify_token" placeholder="[[keep]]" autocomplete="off" />
+          </div>
+          <p class="muted">[[messengerHint]]</p>
         </div>
       </div>
 
@@ -835,7 +895,7 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       const pc = s.platform_counts || {};
       document.getElementById('kpi-grid').innerHTML = `
         <div class="kpi"><div class="kpi-label">[[userCount]]</div><div class="kpi-val">${s.total_users}</div><div class="kpi-sub">[[unified]]</div></div>
-        <div class="kpi"><div class="kpi-label">[[linkedCount]]</div><div class="kpi-val">${s.total_identities}</div><div class="kpi-sub">LINE ${pc.line||0} · Slack ${pc.slack||0}</div></div>
+        <div class="kpi"><div class="kpi-label">[[linkedCount]]</div><div class="kpi-val">${s.total_identities}</div><div class="kpi-sub">LINE ${pc.line||0} · Slack ${pc.slack||0} · Telegram ${pc.telegram||0} · Messenger ${pc.messenger||0}</div></div>
         <div class="kpi"><div class="kpi-label">[[groupCount]]</div><div class="kpi-val">${s.total_groups}</div><div class="kpi-sub">[[custom]]</div></div>
         <div class="kpi"><div class="kpi-label">[[messages]]</div><div class="kpi-val">${s.total_turns}</div><div class="kpi-sub">[[recent]] ${s.memory_window_size} [[turn]]</div></div>
         <div class="kpi"><div class="kpi-label">[[engine]]</div><div class="kpi-val" style="font-size:20px;text-transform:uppercase;">${esc(s.ai_provider)}</div><div class="kpi-sub">[[live]]</div></div>
@@ -846,6 +906,8 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
 
     function updateWebhookUrls(base){
       const clean = (base || location.origin).replace(/\\/+$/,'');
+      document.getElementById('url-telegram-webhook').textContent = `${clean}/webhooks/telegram`;
+      document.getElementById('url-messenger-webhook').textContent = `${clean}/webhooks/messenger`;
       document.getElementById('url-line-webhook').textContent = `${clean}/webhooks/line`;
       document.getElementById('url-line-oauth').textContent = `${clean}/auth/oauth/line/callback`;
       document.getElementById('url-slack-events').textContent = `${clean}/webhooks/slack/events`;
@@ -861,20 +923,22 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
         : '<span class="badge warn">[[notSet]]</span>';
     }
 
+    const channelFields = document.querySelectorAll('#tab-channels input[id^="cfg-"]:not(#cfg-app-base-url)');
     async function loadSettings(){
       const cfg = await api('/admin/api/settings');
       document.getElementById('cfg-app-base-url').value = cfg.app_base_url || '';
       document.getElementById('cfg-enable-simulator').value = String(Boolean(cfg.enable_simulator));
-      document.getElementById('cfg-line_login_channel_id').value = cfg.line_login_channel_id || '';
-      document.getElementById('cfg-slack_client_id').value = cfg.slack_client_id || '';
+      channelFields.forEach(input => {
+        const key = input.id.slice(4);
+        if(input.type === 'password') setSecretMask(key, cfg[key]);
+        input.value = input.type === 'password' ? '' : cfg[key] || '';
+      });
       document.getElementById('cfg-ai_provider').value = cfg.ai_provider || 'demo';
       document.getElementById('cfg-memory_window_size').value = cfg.memory_window_size || 8;
       document.getElementById('cfg-gemini_model').value = cfg.gemini_model || 'gemini-3.5-flash-lite';
       document.getElementById('cfg-groq_model').value = cfg.groq_model || 'llama-3.3-70b-versatile';
 
-      ['line_channel_secret','line_channel_access_token','line_login_channel_secret',
-       'slack_signing_secret','slack_bot_token','slack_client_secret',
-       'gemini_api_key','groq_api_key'].forEach(k => {
+      ['gemini_api_key','groq_api_key'].forEach(k => {
         setSecretMask(k, cfg[k]);
         const inp = document.getElementById(`cfg-${k}`);
         if(inp) inp.value = '';
@@ -884,6 +948,11 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       document.getElementById('line-status-badge').textContent = lineReady ? '● Bot [[ready]]' : '○ [[missingKeys]]';
       const slackReady = cfg.slack_signing_secret?.configured && cfg.slack_bot_token?.configured;
       document.getElementById('slack-status-badge').textContent = slackReady ? '● App [[ready]]' : '○ [[missingKeys]]';
+      const telegramReady = cfg.telegram_bot_token?.configured && cfg.telegram_webhook_secret?.configured;
+      document.getElementById('telegram-status-badge').textContent = telegramReady ? '● [[set]]' : '○ [[missingKeys]]';
+      const messengerReady = cfg.messenger_page_id && cfg.messenger_page_access_token?.configured
+        && cfg.messenger_app_secret?.configured && cfg.messenger_verify_token?.configured;
+      document.getElementById('messenger-status-badge').textContent = messengerReady ? '● [[set]]' : '○ [[missingKeys]]';
       updateWebhookUrls(cfg.app_base_url);
     }
 
@@ -971,6 +1040,17 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
       } catch(err){ showToast(err.message, true); }
     };
 
+    document.getElementById('btn-register-telegram').onclick = async function(){
+      const url = document.getElementById('url-telegram-webhook').textContent;
+      if(!confirm('[[confirmTelegram]]\\n' + url)) return;
+      this.disabled = true;
+      try {
+        await api('/admin/api/settings/telegram/webhook', {method:'POST', body:JSON.stringify({url})});
+        showToast('[[telegramRegistered]]');
+      } catch(err){ showToast(err.message, true); }
+      finally { this.disabled = false; }
+    };
+
     document.getElementById('btn-save-channels').onclick = async () => {
       try {
         await api('/admin/api/settings', {
@@ -978,18 +1058,11 @@ _ADMIN_DASHBOARD_HTML = """<!doctype html>
           body:JSON.stringify({
             updates: {
               app_base_url: document.getElementById('cfg-app-base-url').value.trim(),
-              line_channel_secret: document.getElementById('cfg-line_channel_secret').value,
-              line_channel_access_token: document.getElementById('cfg-line_channel_access_token').value,
-              line_login_channel_id: document.getElementById('cfg-line_login_channel_id').value.trim(),
-              line_login_channel_secret: document.getElementById('cfg-line_login_channel_secret').value,
-              slack_signing_secret: document.getElementById('cfg-slack_signing_secret').value,
-              slack_bot_token: document.getElementById('cfg-slack_bot_token').value,
-              slack_client_id: document.getElementById('cfg-slack_client_id').value.trim(),
-              slack_client_secret: document.getElementById('cfg-slack_client_secret').value,
+              ...Object.fromEntries(Array.from(channelFields, input => [input.id.slice(4), input.value.trim()])),
             }
           })
         });
-        showToast('LINE / Slack [[saved]]');
+        showToast('[[saved]]');
         await loadSettings();
       } catch(err){ showToast(err.message, true); }
     };

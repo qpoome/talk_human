@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Generator
 from contextlib import asynccontextmanager
 
@@ -8,8 +9,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from .adapters.delivery import PrivateDelivery
+from .adapters.incoming import omit_credential_urls
 from .adapters.line import create_line_router
+from .adapters.messenger import create_messenger_router
 from .adapters.slack import create_slack_router
+from .adapters.telegram import create_telegram_router
 from .config import Settings, get_settings
 from .core.engine import HybridEngine
 from .core.skills import SkillLoader
@@ -39,8 +43,10 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         settings.validate_startup()
+        for name in ("httpx", "uvicorn.access"):
+            logging.getLogger(name).addFilter(omit_credential_urls)
         init_tables(db_engine)
-        # Hydrate persisted LINE / Slack / AI model settings from the database on startup
+        # Hydrate persisted platform and AI model settings from the database on startup
         with session_factory() as db:
             config_service.apply_db_settings_to_runtime(db, settings)
         yield
@@ -48,7 +54,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title="talk-human Bot Server",
-        description="Talk Human · LINE and Slack bot with cross-platform accounts, groups and conversation history",
+        description="Talk Human · LINE, Slack, Telegram and Messenger bot with cross-platform accounts, groups and conversation history",
         version="0.1.0",
         lifespan=lifespan,
     )
@@ -86,13 +92,15 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
             "simulator_enabled": settings.enable_simulator,
         }
 
-    # User Portal + Local Admin Console + LINE & Slack Webhooks / OAuth
+    # User Portal + Local Admin Console + platform webhooks / OAuth
     app.include_router(create_portal_router(settings, get_db))
     app.include_router(create_admin_router(settings, ai_engine, get_db))
     app.include_router(create_line_router(settings, command_router, get_db))
     app.include_router(create_slack_router(settings, command_router, get_db, session_factory))
+    app.include_router(create_telegram_router(settings, command_router, session_factory))
+    app.include_router(create_messenger_router(settings, command_router, session_factory))
 
-    # Local Bot Simulator (for testing LINE / Slack flows without external webhooks)
+    # Local Bot Simulator (for testing without external webhooks)
     def require_simulator(request: Request) -> None:
         if not settings.enable_simulator or not request.client or request.client.host not in {"127.0.0.1", "::1"}:
             raise HTTPException(status_code=403, detail="Local simulator disabled.")
@@ -128,7 +136,7 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     .box { max-width:860px; margin:0 auto; background:#151b28; border:1px solid rgba(148,163,184,0.2); border-radius:16px; padding:20px; }
     .row { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
     select, input, textarea { background:#0e131d; color:#f1f5f9; border:1px solid rgba(148,163,184,0.25); border-radius:8px; padding:9px 11px; font-size:14px; }
-    textarea { width:100%; min-height:74px; }
+    textarea { box-sizing:border-box; width:100%; min-height:74px; }
     button { background:#6366f1; color:#fff; border:none; border-radius:8px; padding:9px 16px; font-weight:600; cursor:pointer; }
     .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 12px; }
     .chip { background:#1e2638; border:1px solid rgba(148,163,184,0.25); color:#cbd5e1; border-radius:999px; padding:4px 10px; font-size:12px; cursor:pointer; }
@@ -143,21 +151,30 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
   [[switcher]]
   <div class="box">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
-      <h2 style="margin:0;">🧪 LINE / Slack Bot [[sim]]</h2>
+      <h2 style="margin:0;">🧪 Talk Human · Bot [[sim]]</h2>
       <a href="/auth">[[auth]] →</a>
     </div>
     <div class="row">
       <select id="platform">
         <option value="line">LINE</option>
         <option value="slack">Slack</option>
+        <option value="telegram">Telegram</option>
+        <option value="messenger">Messenger</option>
       </select>
-      <input id="uid" value="U_line_alice_001" placeholder="[[platform]] User ID" style="flex:1;min-width:200px;" />
+      <input id="uid" value="U_line_alice_001" placeholder="[[platform]] User ID" style="flex:1;min-width:160px;" />
+      <button type="button" class="chip" data-actor="alice">Alice</button>
+      <button type="button" class="chip" data-actor="bob">Bob</button>
     </div>
     <div class="chips">
       <button type="button" class="chip" data-cmd="/lang en">/lang en</button>
       <button type="button" class="chip" data-cmd="/lang zh-TW">/lang zh-TW</button>
       <button type="button" class="chip" data-cmd="/roast --en one last game">/roast --en</button>
       <button type="button" class="chip" data-cmd="/roast --zh one last game">/roast --zh</button>
+      <button type="button" class="chip" data-cmd="/peace [[peaceLine]]">/peace</button>
+      <button type="button" class="chip" data-cmd="/popcorn [[popcornLine]]">/popcorn</button>
+      <button type="button" class="chip" data-cmd="/office [[officeLine]]">/office</button>
+      <button type="button" class="chip" data-cmd="/culture [[cultureLine]]">/culture</button>
+      <button type="button" class="chip" data-cmd="/today">/today</button>
       <button type="button" class="chip" data-cmd="/login">/login</button>
       <button type="button" class="chip" data-cmd="/pair">/pair</button>
       <button type="button" class="chip" data-cmd="/pair invite">/pair invite</button>
@@ -180,27 +197,34 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     const msg = document.getElementById('msg');
     const platform = document.getElementById('platform');
     const uid = document.getElementById('uid');
+    function selectDemo(name) { uid.value = `U_${platform.value}_${name}_001`; }
+    document.querySelectorAll('[data-actor]').forEach(b => b.onclick = () => selectDemo(b.dataset.actor));
+    platform.onchange = () => {
+      const demo = uid.value.match(/^U_[a-z]+_(alice|bob)_001$/);
+      if (demo) selectDemo(demo[1]);
+    };
     function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
     function linkify(s){return esc(s).replace(/(https?:\\/\\/[^\\s]+)/g,'<a href="$1" target="_blank">$1</a>');}
     async function send(){
       const text = msg.value.trim();
       if(!text) return;
       msg.value = '';
+      const source = platform.value, sender = uid.value.trim();
       const res = await fetch('/api/simulate', {
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({platform:platform.value, platform_user_id:uid.value.trim(), text})
+        body:JSON.stringify({platform:source, platform_user_id:sender, text})
       });
       const data = await res.json();
       const div = document.createElement('div');
       div.className = 'entry';
-      div.innerHTML = `<div class="u">[${esc(platform.value.toUpperCase())} · ${esc(uid.value)}] ${esc(text)}</div><div class="b">${linkify(data.reply || JSON.stringify(data))}</div>`;
+      div.innerHTML = `<div class="u">[${esc(source.toUpperCase())} · ${esc(sender)}] ${esc(text)}</div><div class="b">${linkify(data.reply || JSON.stringify(data))}</div>`;
       log.appendChild(div);
       log.scrollTop = log.scrollHeight;
     }
     document.getElementById('send').onclick = send;
     msg.addEventListener('keydown', e => { if((e.ctrlKey||e.metaKey)&&e.key==='Enter') send(); });
-    document.querySelectorAll('.chip').forEach(b => b.onclick = () => { msg.value = b.dataset.cmd; msg.focus(); });
+    document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => { msg.value = b.dataset.cmd; msg.focus(); });
   </script>
 </body>
 </html>""")

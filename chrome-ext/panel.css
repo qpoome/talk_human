@@ -21,3 +21,5 @@ button:disabled { opacity: .6; }
 
 header { justify-content: space-between; flex-wrap: wrap; }
 .commentary button { font-size: 13px; color: #b1c0cf; padding: 6px; }
+details { margin: 12px 0; }
+summary { cursor: pointer; font-size: 13px; color: #78e6c1; }

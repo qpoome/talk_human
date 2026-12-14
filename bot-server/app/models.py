@@ -21,6 +21,16 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class DailyPeace(Base):
+    """One daily tally per account and environment. No message content."""
+
+    __tablename__ = "daily_peace"
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    simulated: Mapped[bool] = mapped_column(Boolean, primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), nullable=False)
+    count: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class LocalePreference(Base):
     """A DM preference is specific to a platform identity, even before login."""
 
@@ -46,6 +56,7 @@ class User(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
+    peace_counts: Mapped[list[DailyPeace]] = relationship(cascade="all, delete-orphan")
     identities: Mapped[list[PlatformIdentity]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
@@ -67,7 +78,7 @@ class PlatformIdentity(Base):
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    platform: Mapped[str] = mapped_column(String(32), nullable=False)  # line | slack | telegram
+    platform: Mapped[str] = mapped_column(String(32), nullable=False)  # line | slack | telegram | messenger
     platform_user_id: Mapped[str] = mapped_column(String(128), nullable=False)
     platform_display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     linked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -79,7 +90,7 @@ class LoginToken(Base):
     """
     One-time short-lived binding/login token supporting both flows:
     - bot_to_web: Bot generates token for (platform, platform_user_id); user opens link & logs in.
-    - web_to_bot: Logged-in web user generates token for user_id; user sends /bind <code> in LINE/Slack.
+    - web_to_bot: Logged-in web user generates token for user_id; user sends /bind <code> in a private chat.
     """
 
     __tablename__ = "login_tokens"
@@ -171,7 +182,7 @@ class MessageTurn(Base):
 
 
 class SystemSetting(Base):
-    """Runtime-editable settings persisted in the database (LINE, Slack, AI model, memory window, admin auth)."""
+    """Runtime-editable settings persisted in the database (messaging platforms, AI model, memory window, admin auth)."""
 
     __tablename__ = "system_settings"
 
@@ -198,3 +209,14 @@ class RelaySeat(Base):
     preview: Mapped[str | None] = mapped_column(Text)
     confirm_code: Mapped[str | None] = mapped_column(String(16))
     confirm_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class WebhookReceipt(Base):
+    """Short-lived deduplication keys. No message content or raw platform identifiers."""
+
+    __tablename__ = "webhook_receipts"
+
+    event_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    messenger_sender_hash: Mapped[str | None] = mapped_column(String(64), index=True)
+    messenger_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

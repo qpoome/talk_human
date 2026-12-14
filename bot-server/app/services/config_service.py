@@ -30,6 +30,13 @@ STRING_SETTING_KEYS: dict[str, bool] = {
     "slack_bot_token": True,
     "slack_client_id": False,
     "slack_client_secret": True,
+    "telegram_bot_username": False,
+    "telegram_bot_token": True,
+    "telegram_webhook_secret": True,
+    "messenger_page_id": False,
+    "messenger_page_access_token": True,
+    "messenger_app_secret": True,
+    "messenger_verify_token": True,
 }
 
 INT_SETTING_KEYS: set[str] = {"memory_window_size"}

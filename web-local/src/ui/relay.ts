@@ -1,3 +1,4 @@
+import { dailyCount, peacePair, peaceScore, popcorn, recordConfirmed, scoreLabel } from '../core/peace';
 import { locale, roast, t, type Locale } from '../core/i18n';
 import { getScenarios, getStyles, rewrite } from '../core/relay';
 import type { EngineConfig } from '../types';
@@ -5,6 +6,10 @@ import { escapeHtml as esc } from './render';
 import { exportComparison } from './exportCard';
 
 const paths = {
+  book: 'M12 6C9 4 6 3 2 5v14c4-2 7-1 10 1 3-2 6-3 10-1V5c-4-2-7-1-10 1v14',
+  globe: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2q-9 10 0 20 9-10 0-20Z',
+  trophy: 'M7 3h10v6a5 5 0 0 1-10 0ZM7 5H3v2q0 5 5 5m9-7h4v2q0 5-5 5m-4 2v6m-4 1h8',
+  popcorn: 'M5 10h14l-2 11H7ZM6 10Q1 5 7 5q1-4 5-2 5-2 6 3 5 1 1 4M10 10l1 11m3-11-1 11',
   swap: 'M4 8h16l-4-4M20 16H4l4 4',
   reload: 'M3 4v6h6M3 10a9 9 0 1 1 2 8',
   send: 'M21 3 3 10l8 3 3 8 7-18Zm0 0L11 13',
@@ -41,6 +46,8 @@ export interface RelaySnapshot {
   lines?: Line[];
   scenario: string;
   visible: number;
+  active: number;
+  commentary?: 'roast' | 'popcorn';
   drafts: {raw: string; preview: string; editing: boolean; style: string; unread: boolean}[];
 }
 
@@ -60,6 +67,19 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
         </select>
         <button type="button" id="room-reset" title="${t('restart')}">${icon('reload')}${t('again')}</button>
       </div>
+    </div>
+    <div class="peace-strip">
+      <details id="peace-details">
+        <summary title="${t('peaceLabel')}">
+          <span class="peace-title">${icon('globe')}${t('peaceTitle')}</span>
+          <span class="score-display"><span id="score-context"></span>
+          <strong id="peace-value"></strong><span class="meter" aria-hidden="true"><i></i></span>
+          <span id="peace-mood"></span></span>
+          <span class="daily">${icon('trophy')}${t('peaceDaily')} <b id="daily-count"></b></span>
+        </summary>
+        <div class="score-info">${t('peaceInfo')} ${t('dailyInfo')}</div>
+      </details>
+      <button type="button" id="popcorn" aria-expanded="false" aria-controls="commentary">${icon('popcorn')}${t('popcorn')}</button>
     </div>
     <div class="role-switch">${names.map((name, i) => `<button data-role-index="${i}">${avatar(i)}${name}<i></i></button>`).join('')}</div>
     <div class="room">
@@ -99,27 +119,82 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-role-index]')];
   const compare = root.querySelector<HTMLButtonElement>('#compare')!;
   const roastButton = root.querySelector<HTMLButtonElement>('#roast')!;
+  const audience = root.querySelector<HTMLButtonElement>('#popcorn')!;
   const aside = root.querySelector<HTMLElement>('#commentary')!;
   const voice = aside.querySelector('select')!;
   voice.value = locale;
+  let commentary: RelaySnapshot['commentary'];
   function updateAside() {
-    const last = history.at(-1);
+    aside.hidden = !commentary;
+    audience.setAttribute('aria-expanded', String(commentary === 'popcorn'));
+    roastButton.setAttribute('aria-expanded', String(commentary === 'roast'));
     const output = aside.querySelector('p')!;
     output.lang = voice.value;
-    output.textContent = last && !aside.hidden ? roast(last.raw, voice.value as Locale) : '';
+    output.textContent = '';
+    if (!commentary) return;
+    const last = history.at(-1);
+    const lang = voice.value as Locale;
+    if (commentary === 'popcorn') {
+      root.querySelector('.peace-strip')!.after(aside);
+      aside.querySelector('small')!.textContent = t('popcornNote');
+      let other: Line | undefined;
+      for (let i = history.length - 2; i >= 0; i--) {
+        if (history[i].side !== last?.side) { other = history[i]; break; }
+      }
+      output.textContent = popcorn(other?.raw ?? '', last?.raw ?? '', lang);
+    } else {
+      root.querySelector('.room-note')!.after(aside);
+      aside.querySelector('small')!.textContent = t('aside');
+      output.textContent = last ? roast(last.raw, lang) : '';
+    }
   }
-  voice.onchange = updateAside;
-  roastButton.onclick = () => {
-    aside.hidden = !aside.hidden;
-    roastButton.setAttribute('aria-expanded', String(!aside.hidden));
+  function toggle(kind: 'roast' | 'popcorn') {
+    commentary = commentary === kind ? undefined : kind;
     updateAside();
     if (!aside.hidden) aside.scrollIntoView({block: 'nearest'});
-  };
+  }
+  voice.onchange = updateAside;
+  roastButton.onclick = () => toggle('roast');
+  audience.onclick = () => toggle('popcorn');
+
+  let active = 0;
+  function refreshScore() {
+    const side = sides[active];
+    const raw = side.querySelector<HTMLTextAreaElement>('.draft textarea')!.value.trim();
+    const preview = side.querySelector<HTMLTextAreaElement>('.preview textarea')!;
+    const editing = !preview.disabled;
+    const pairs = raw ? [] : history.slice(-2).map(line => peacePair(line.raw, line.neutral));
+    let before: number | null = null;
+    let after: number | null = null;
+    if (raw) {
+      before = peaceScore(raw);
+      after = editing ? peaceScore(preview.value) : before;
+    } else if (pairs.length && pairs.every(p => p !== null)) {
+      before = Math.round(pairs.reduce((sum, p) => sum + p!.before, 0) / pairs.length);
+      after = Math.round(pairs.reduce((sum, p) => sum + p!.after, 0) / pairs.length);
+    }
+    const empty = (!history.length && !raw) || (editing && !preview.value.trim());
+    const valid = before !== null && after !== null;
+    const strip = root.querySelector<HTMLElement>('.peace-strip')!;
+    strip.querySelector('#score-context')!.textContent = raw ? t(editing ? 'peacePreview' : 'peaceLive') : t('peaceLast');
+    strip.querySelector('#peace-value')!.textContent = !valid ? '—' :
+      raw && !editing ? String(before) : `${before} → ${after}`;
+    strip.querySelector('#peace-mood')!.textContent = after === null || before === null
+      ? t(empty ? 'peaceEmpty' : 'peaceSpace') : scoreLabel(after);
+    strip.querySelector('#daily-count')!.textContent = t('peaceCount', { count: dailyCount() });
+    const meter = strip.querySelector<HTMLElement>('.meter i')!;
+    meter.style.width = valid ? after + '%' : '0';
+    meter.style.background = after === null || after >= 80 ? 'var(--mint)' : after >= 50 ? '#ffcd79' : '#ffa490';
+  }
+  root.querySelector('#peace-details')!.addEventListener('toggle', refreshScore);
+
   let revision = 0;
   let edited = false;
   let visible = 0;
   function role(index: number) {
     visible = index;
+    active = index;
+    refreshScore();
     sides.forEach((side, i) => {
       side.classList.toggle('current', index === i);
       tabs[i].setAttribute('aria-pressed', String(index === i));
@@ -130,10 +205,8 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
   }
   function render() {
     roastButton.disabled = compare.disabled = history.length === 0;
-    if (!history.length) {
-      aside.hidden = true;
-      roastButton.setAttribute('aria-expanded', 'false');
-    }
+    if (!history.length) commentary = undefined;
+    refreshScore();
     updateAside();
     sides.forEach((side, i) => {
       const feed = side.querySelector('.transcript')!;
@@ -195,6 +268,9 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
     const result = preview.querySelector('textarea')!;
     const feedback = form.querySelector('.feedback')!;
     const sample = form.querySelector<HTMLButtonElement>('[data-sample]')!;
+    function observe() { active = i; refreshScore(); }
+    form.addEventListener('input', observe);
+    form.addEventListener('focusin', observe);
     let sampleIndex = i;
     sample.onclick = () => {
       if (input.value.trim() && !confirm(t('replaceConfirm'))) return;
@@ -202,6 +278,7 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
       input.value = lines[sampleIndex % lines.length].raw;
       sampleIndex += 2;
       input.focus();
+      observe();
     };
     function composing(value: boolean) {
       preview.hidden = value;
@@ -211,6 +288,7 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
       style.disabled = !value;
       feedback.textContent = '';
       (value ? input : result).focus();
+      observe();
     }
     form.querySelector<HTMLButtonElement>('[data-back]')!.onclick = () => composing(true);
     form.onsubmit = async e => {
@@ -219,12 +297,14 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
       if (!preview.hidden) {
         if (!result.value.trim()) return;
         edited = true;
-        history.push({side: i, raw, neutral: result.value.trim()});
+        const neutral = result.value.trim();
+        const earned = recordConfirmed(raw, neutral);
+        history.push({side: i, raw, neutral});
         input.value = result.value = '';
         composing(true);
         render();
         if (visible === i) tabs[1-i].classList.add('unread');
-        feedback.textContent = t('sentTo', {name: names[1-i]});
+        feedback.textContent = t('sentTo', {name: names[1-i]}) + (earned ? '  ·  ' + t('peaceEarned') : '');
         return;
       }
       if (!raw || input.disabled) return;
@@ -266,10 +346,14 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
       tabs[i].classList.toggle('unread', unread);
     });
     role(saved.visible);
+    active = saved.active;
+    commentary = saved.commentary;
+    updateAside();
+    refreshScore();
   }
   function snapshot(): RelaySnapshot {
     return {
-      lines: edited ? history : undefined, visible, scenario: scenarios[Number(scene.value)]?.id ?? '',
+      lines: edited ? history : undefined, visible, active, commentary, scenario: scenarios[Number(scene.value)]?.id ?? '',
       drafts: sides.map((side, i) => ({
         raw: side.querySelector<HTMLTextAreaElement>('.draft textarea')!.value,
         preview: side.querySelector<HTMLTextAreaElement>('.preview textarea')!.value,
@@ -283,5 +367,5 @@ export function mountRelay(root: HTMLElement, config: EngineConfig, saved?: Rela
       ? t('offlineHint')
       : config.provider === 'webllm' ? t('onDevice') : t('cloudHint', {provider: config.provider});
   }
-  return { snapshot, updateProvider, busy: () => !!root.querySelector('.draft .primary:disabled') };
+  return { snapshot, updateProvider, refreshScore, lastLine: () => history.at(-1)?.raw ?? '', busy: () => !!root.querySelector('.draft .primary:disabled') };
 }

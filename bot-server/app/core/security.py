@@ -70,7 +70,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def generate_short_code(length: int = 8) -> str:
-    """Generate a URL-safe uppercase binding/login code (easy to type in LINE/Slack)."""
+    """Generate a URL-safe uppercase binding/login code (easy to type in chat)."""
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     return "".join(secrets.choice(alphabet) for _ in range(length))
 
